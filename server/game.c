@@ -107,3 +107,58 @@ static const char *cmd_map_info(int user, const char *args, char *reply, PushLis
     return NULL;
 }
 
+typedef struct { const char *prompt, *option[4]; int answer; } Question;
+
+/* 6 bãi x 3 câu (gỗ, đá, sắt) = 18 câu. Không được dùng dấu | trong câu hỏi! */
+static const Question QUESTIONS[MINE_COUNT + 1][4] = {
+    [1] = {[WOOD]  = {"2 + 3 x 4 bằng mấy?", {"20", "14", "24", "9"}, 2},
+           [STONE] = {"Thủ đô của Việt Nam là?", {"Huế", "Đà Nẵng", "Hà Nội", "Cần Thơ"}, 3},
+           [IRON]  = {"1 byte có bao nhiêu bit?", {"8", "4", "16", "10"}, 1}},
+    [2] = {[WOOD]  = {"Con vật nào biết bay?", {"Chó", "Cá chép", "Mèo", "Chim sẻ"}, 4},
+           [STONE] = {"Nước sôi ở bao nhiêu độ C?", {"50", "100", "80", "120"}, 2},
+           [IRON]  = {"Cổng mặc định của HTTP là?", {"21", "22", "80", "443"}, 3}},
+    [3] = {[WOOD]  = {"Một tuần có mấy ngày?", {"7", "5", "6", "8"}, 1},
+           [STONE] = {"15 x 4 bằng mấy?", {"45", "50", "55", "60"}, 4},
+           [IRON]  = {"Địa chỉ IPv4 dài bao nhiêu bit?", {"16", "32", "64", "128"}, 2}},
+    [4] = {[WOOD]  = {"Hình tam giác có mấy cạnh?", {"4", "5", "3", "6"}, 3},
+           [STONE] = {"Hành tinh gần Mặt Trời nhất?", {"Sao Thủy", "Sao Kim", "Trái Đất", "Sao Hỏa"}, 1},
+           [IRON]  = {"Cổng mặc định của HTTPS là?", {"80", "25", "53", "443"}, 4}},
+    [5] = {[WOOD]  = {"Số nào là số chẵn?", {"3", "8", "5", "9"}, 2},
+           [STONE] = {"Căn bậc hai của 81 là?", {"7", "8", "9", "18"}, 3},
+           [IRON]  = {"Giao thức nào bắt tay 3 bước?", {"TCP", "UDP", "IP", "ICMP"}, 1}},
+    [6] = {[WOOD]  = {"Một năm có mấy tháng?", {"10", "11", "13", "12"}, 4},
+           [STONE] = {"Ký hiệu hóa học của sắt?", {"Ag", "Fe", "Au", "Cu"}, 2},
+           [IRON]  = {"Địa chỉ nào trỏ về chính máy mình?", {"8.8.8.8", "1.1.1.1", "127.0.0.1", "10.0.0.1"}, 3}},
+};
+
+static const char *cmd_mine_question(int user, const char *args, char *reply, PushList *out, time_t now) {
+    (void)out; (void)now;
+    int mine, type;
+    char extra;
+    if (sscanf(args, "%2d|%2d%c", &mine, &type, &extra) != 2) return "BAD_ARGS";
+    if (mine < 1 || mine > MINE_COUNT || type < WOOD || type > IRON) return "BAD_ARGS";
+    if (state != RUNNING) return "MATCH_NOT_RUNNING";
+    if (!my_team(user)) return "FORBIDDEN";
+
+    const Question *q = &QUESTIONS[mine][type];        /* KHÔNG gửi q->answer cho client */
+    snprintf(reply, LINE_CAP, "OK|%s|%s|%s|%s|%s\n", q->prompt,
+             q->option[0], q->option[1], q->option[2], q->option[3]);
+    return NULL;
+}
+
+static const char *cmd_mine_answer(int user, const char *args, char *reply, PushList *out, time_t now) {
+    (void)reply; (void)out; (void)now;
+    int mine, type, option;
+    char extra;
+    if (sscanf(args, "%2d|%2d|%2d%c", &mine, &type, &option, &extra) != 3) return "BAD_ARGS";
+    if (mine < 1 || mine > MINE_COUNT || type < WOOD || type > IRON) return "BAD_ARGS";
+    if (option < 1 || option > 4) return "BAD_ARGS";
+    if (state != RUNNING) return "MATCH_NOT_RUNNING";
+    TeamState *t = my_team(user);
+    if (!t) return "FORBIDDEN";
+    if (t->mined[mine][type]) return "ALREADY_MINED";
+    if (QUESTIONS[mine][type].answer != option) return "WRONG_ANSWER";
+
+    t->mined[mine][type] = 1;                           /* từ giờ đội được nhận tài nguyên */
+    return NULL;
+}
