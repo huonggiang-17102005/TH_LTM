@@ -9,7 +9,7 @@ import { CREATURE_AVATARS, SPRITES, type SpriteId } from "@/sprites"
 import { wsClient } from "@/lib/wsClient"
 
 export interface UserSession {
-  id: string
+  id: number
   username: string
   avatarId: SpriteId
 }
@@ -17,13 +17,13 @@ export interface UserSession {
 interface TeamInfo {
   id: number
   name: string
-  leaderId: string
+  leaderId: number
   avatarId: SpriteId
   memberCount: number
 }
 
 interface MemberInfo {
-  userId: string
+  userId: number
   username: string
   avatarId: SpriteId
   isLeader: boolean
@@ -31,7 +31,7 @@ interface MemberInfo {
 
 interface JoinRequestInfo {
   id: number
-  userId: string
+  userId: number
   username: string
   avatarId: SpriteId
 }
@@ -68,7 +68,7 @@ export default function LobbyPage({ user, onLogout, onEnterGame }: LobbyPageProp
         parsedTeams.push({
           id: Number(id),
           name,
-          leaderId: String(leaderId),
+          leaderId: Number(leaderId),
           avatarId: toSpriteId(avatarId, "creature_knight"),
           memberCount: Number(memberCount),
         })
@@ -84,7 +84,7 @@ export default function LobbyPage({ user, onLogout, onEnterGame }: LobbyPageProp
         for (let i = 1; i <= mCount && i < mRes.length; i++) {
           const [uid, uname, uavatar, isLeader] = mRes[i].split(":")
           parsedMembers.push({
-            userId: String(uid),
+            userId: Number(uid),
             username: uname,
             avatarId: toSpriteId(uavatar, "creature_slime"),
             isLeader: isLeader === "1",
@@ -102,7 +102,7 @@ export default function LobbyPage({ user, onLogout, onEnterGame }: LobbyPageProp
               const [rid, uid, uname, uavatar] = rRes[i].split(":")
               parsedReqs.push({
                 id: Number(rid),
-                userId: String(uid),
+                userId: Number(uid),
                 username: uname,
                 avatarId: toSpriteId(uavatar, "creature_slime"),
               })
@@ -208,7 +208,7 @@ export default function LobbyPage({ user, onLogout, onEnterGame }: LobbyPageProp
     }
   }
 
-  async function handleKick(targetUserId: string) {
+  async function handleKick(targetUserId: number) {
     if (!myTeam) return
     setLoading(true)
     setErrorMsg(null)

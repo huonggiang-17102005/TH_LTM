@@ -1,17 +1,11 @@
 import net from "node:net";
 import { WebSocketServer } from "ws";
-import {
-  handleSupabaseGatewayCommand,
-  isSupabaseGatewayEnabled,
-} from "./supabaseAdapter.js";
 
 const WS_PORT = Number(process.env.WS_PORT || 8080);
 const TCP_HOST = process.env.TCP_HOST || "127.0.0.1";
 const TCP_PORT = Number(process.env.TCP_PORT || 9000);
 const IS_MOCK =
   process.argv.includes("--mock") || process.env.MOCK_SERVER === "1";
-const IS_SUPABASE =
-  process.argv.includes("--supabase") || isSupabaseGatewayEnabled;
 
 /**
  * Chuyển đổi JSON từ React -> dòng lệnh text cho Server C:
@@ -347,27 +341,6 @@ console.log(
 );
 
 wss.on("connection", (ws) => {
-  if (IS_SUPABASE) {
-    const session = { userId: null };
-    ws.on("message", (raw) => {
-      try {
-        const msg = JSON.parse(raw.toString("utf8"));
-        void handleSupabaseGatewayCommand(ws, session, msg);
-      } catch {
-        ws.send(
-          JSON.stringify({
-            type: "response",
-            ok: false,
-            reqId: "",
-            code: "ERR_BAD_JSON",
-            message: "JSON không hợp lệ",
-          })
-        );
-      }
-    });
-    return;
-  }
-
   if (IS_MOCK) {
     const session = { userId: null };
     ws.on("message", (raw) => {

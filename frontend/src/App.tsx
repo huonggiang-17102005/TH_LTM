@@ -20,7 +20,7 @@ export default function App() {
       const res = await wsClient.sendCommand("AUTH_LOGIN", [username, password])
       const [id, uname, avatarId] = res
       setUser({
-        id: String(id),
+        id: Number(id),
         username: uname || username,
         avatarId:
           avatarId && avatarId in SPRITES
@@ -60,7 +60,6 @@ export default function App() {
       <LobbyPage
         user={user}
         onLogout={() => {
-          void wsClient.sendCommand("AUTH_LOGOUT").catch(() => {})
           setUser(null)
           setScreen("login")
         }}
