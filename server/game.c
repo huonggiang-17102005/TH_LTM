@@ -224,3 +224,40 @@ void game_set_castle_owner(int castle, int team) {
     if (castle >= 1 && castle <= CASTLE_COUNT) castle_owner[castle] = team;
     pthread_mutex_unlock(&lock);
 }
+
+static const char *cmd_shop_buy(int user, const char *args, char *reply, PushList *out, time_t now) {
+    (void)reply; (void)now;
+    int item, qty;
+    char extra;
+    if (sscanf(args, "%2d|%4d%c", &item, &qty, &extra) != 2) return "BAD_ARGS";
+    if (item < ITEM_FENCE || item > ITEM_CANNON || qty < 1 || qty > 100) return "BAD_ARGS";
+    if (state != RUNNING) return "MATCH_NOT_RUNNING";
+    TeamState *t = my_team(user);
+    if (!t) return "FORBIDDEN";
+
+    const Res *p = &PRICE[item];
+    /* KIỂM TRA đủ cả 3 loại trước... */
+    if (t->res.iron < p->iron * qty || t->res.stone < p->stone * qty || t->res.wood < p->wood * qty)
+        return "NOT_ENOUGH";
+    /* ...rồi mới TRỪ. Không bao giờ trừ nửa chừng. */
+    t->res.iron  -= p->iron * qty;
+    t->res.stone -= p->stone * qty;
+    t->res.wood  -= p->wood * qty;
+    t->items[item] += qty;
+
+    char line[LINE_CAP];
+    res_update_line(roster_team_of(user), line);
+    push_to_team(out, roster_team_of(user), line);      /* cả đội thấy số mới */
+    return NULL;
+}
+
+static const char *cmd_inventory(int user, const char *args, char *reply, PushList *out, time_t now) {
+    (void)out; (void)now;
+    if (*args) return "BAD_ARGS";
+    if (state == WAITING) return "MATCH_NOT_RUNNING";
+    TeamState *t = my_team(user);
+    if (!t) return "FORBIDDEN";
+    int *n = t->items;
+    snprintf(reply, LINE_CAP, "OK|%d|%d|%d|%d|%d|%d|%d\n", n[1], n[2], n[3], n[4], n[5], n[6], n[7]);
+    return NULL;
+}
