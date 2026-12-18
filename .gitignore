@@ -1,8 +1,13 @@
 *.o
+*.exe
 *.db
+*.db-wal
+*.db-shm
 node_modules/
 ui/dist/
 frontend/dist/
 .env
+.env.*
+!.env.example
 test_team_stub
 test_team_sqlite

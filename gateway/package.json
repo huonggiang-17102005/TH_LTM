@@ -6,9 +6,11 @@
   "type": "module",
   "scripts": {
     "start": "node index.js",
-    "mock": "node index.js --mock"
+    "mock": "node index.js --mock",
+    "supabase": "node index.js --supabase"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
     "ws": "^8.18.0"
   }
 }
