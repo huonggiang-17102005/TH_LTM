@@ -261,3 +261,49 @@ static const char *cmd_inventory(int user, const char *args, char *reply, PushLi
     snprintf(reply, LINE_CAP, "OK|%d|%d|%d|%d|%d|%d|%d\n", n[1], n[2], n[3], n[4], n[5], n[6], n[7]);
     return NULL;
 }
+
+/* So sánh 2 đội theo đề: vàng -> sắt -> đá -> gỗ. Số âm = đội a xếp trên */
+static int compare_teams(const void *a, const void *b) {
+    const Res *x = &teams[*(const int *)a].res;
+    const Res *y = &teams[*(const int *)b].res;
+    if (x->gold  != y->gold)  return x->gold  > y->gold  ? -1 : 1;
+    if (x->iron  != y->iron)  return x->iron  > y->iron  ? -1 : 1;
+    if (x->stone != y->stone) return x->stone > y->stone ? -1 : 1;
+    if (x->wood  != y->wood)  return x->wood  > y->wood  ? -1 : 1;
+    return 0;
+}
+
+/* OK|đội|vàng|sắt|đá|gỗ|đội|vàng|... đội đứng đầu ghi trước */
+static void write_ranking(char *reply) {
+    int ids[MAX_TEAMS], n = 0;
+    for (int t = 1; t <= MAX_TEAMS; t++)
+        if (teams[t].playing) ids[n++] = t;
+    qsort(ids, n, sizeof ids[0], compare_teams);
+
+    int len = snprintf(reply, LINE_CAP, "OK");
+    for (int i = 0; i < n; i++) {
+        const Res *r = &teams[ids[i]].res;
+        len += snprintf(reply + len, LINE_CAP - len, "|%d|%ld|%ld|%ld|%ld",
+                        ids[i], r->gold, r->iron, r->stone, r->wood);
+    }
+    snprintf(reply + len, LINE_CAP - len, "\n");
+}
+
+static const char *cmd_res_list(int user, const char *args, char *reply, PushList *out, time_t now) {
+    (void)out; (void)now;
+    if (*args) return "BAD_ARGS";
+    if (state == WAITING) return "MATCH_NOT_RUNNING";
+    if (!my_team(user)) return "FORBIDDEN";
+    write_ranking(reply);
+    return NULL;
+}
+
+static const char *cmd_match_result(int user, const char *args, char *reply, PushList *out, time_t now) {
+    (void)out; (void)now;
+    if (*args) return "BAD_ARGS";
+    if (state != ENDED) return "MATCH_NOT_ENDED";
+    if (!roster_team_of(user)) return "FORBIDDEN";
+    write_ranking(reply);
+    return NULL;
+}
+
