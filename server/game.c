@@ -162,3 +162,65 @@ static const char *cmd_mine_answer(int user, const char *args, char *reply, Push
     t->mined[mine][type] = 1;                           /* từ giờ đội được nhận tài nguyên */
     return NULL;
 }
+
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;   /* chìa khóa phòng kho */
+
+/* Viết dòng RES_UPDATE|vàng|sắt|đá|gỗ của một đội */
+static void res_update_line(int team, char line[LINE_CAP]) {
+    const Res *r = &teams[team].res;
+    snprintf(line, LINE_CAP, "RES_UPDATE|%ld|%ld|%ld|%ld\n", r->gold, r->iron, r->stone, r->wood);
+}
+
+static void send_pushes(const PushList *out) {
+    if (!push_fn) return;
+    for (int i = 0; i < out->count; i++) push_fn(out->list[i].user, out->list[i].line);
+}
+
+void game_tick(time_t now) {
+    PushList out = {0};
+    char line[LINE_CAP];
+
+    pthread_mutex_lock(&lock);
+    if (state == RUNNING) {
+        int played = (int)(now - start_time);
+        int ended = played >= g_match_seconds;
+        if (ended) played = g_match_seconds;
+        int due = played / g_tick_seconds;              /* đáng lẽ đã phát mấy lần */
+        int paid_now = ticks_paid < due;
+
+        while (ticks_paid < due) {                      /* lỡ trễ thì phát bù cho đủ */
+            ticks_paid++;
+            for (int t = 1; t <= MAX_TEAMS; t++) {
+                if (!teams[t].playing) continue;
+                for (int m = 1; m <= MINE_COUNT; m++) {
+                    if (teams[t].mined[m][WOOD])  teams[t].res.wood  += 30;
+                    if (teams[t].mined[m][STONE]) teams[t].res.stone += 15;
+                    if (teams[t].mined[m][IRON])  teams[t].res.iron  += 5;
+                }
+                for (int c = 1; c <= CASTLE_COUNT; c++)
+                    if (castle_owner[c] == t) teams[t].res.gold += 5;
+            }
+        }
+        if (paid_now) {
+            for (int t = 1; t <= MAX_TEAMS; t++) {
+                if (!teams[t].playing) continue;
+                res_update_line(t, line);
+                push_to_team(&out, t, line);
+            }
+        }
+        if (ended) {
+            state = ENDED;
+            Push *p = new_push(&out, 0);
+            if (p) snprintf(p->line, LINE_CAP, "MATCH_END\n");
+        }
+    }
+    pthread_mutex_unlock(&lock);
+
+    send_pushes(&out);                                  /* trả chìa xong mới gửi */
+}
+
+void game_set_castle_owner(int castle, int team) {
+    pthread_mutex_lock(&lock);
+    if (castle >= 1 && castle <= CASTLE_COUNT) castle_owner[castle] = team;
+    pthread_mutex_unlock(&lock);
+}
