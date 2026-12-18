@@ -1,0 +1,14 @@
+{
+  "name": "quiz-castle-gateway",
+  "version": "1.0.0",
+  "description": "WebSocket <-> TCP Gateway for Quiz Castle (Node.js)",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js",
+    "mock": "node index.js --mock"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
