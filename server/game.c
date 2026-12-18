@@ -40,3 +40,70 @@ int g_tick_seconds = TICK_SECONDS;
 int g_match_seconds = MATCH_SECONDS;
 
 void game_init(PushFn push) { push_fn = push; }
+
+/* Lấy một ô trống trong danh sách tin chờ gửi */
+static Push *new_push(PushList *out, int user) {
+    if (out->count == MAX_USERS + 2) return NULL;
+    Push *p = &out->list[out->count++];
+    p->user = user;
+    return p;
+}
+
+/* Thêm cùng một tin cho mọi thành viên của một đội */
+static void push_to_team(PushList *out, int team, const char *line) {
+    for (int u = 1; u <= MAX_USERS; u++) {
+        if (roster_team_of(u) != team) continue;
+        Push *p = new_push(out, u);
+        if (p) snprintf(p->line, LINE_CAP, "%s", line);
+    }
+}
+
+/* Đội của người này, nếu đội đang chơi. Không thì NULL */
+static TeamState *my_team(int user) {
+    int id = roster_team_of(user);
+    return (id && teams[id].playing) ? &teams[id] : NULL;
+}
+
+static const char *cmd_match_start(int user, const char *args, char *reply, PushList *out, time_t now) {
+    (void)reply;
+    if (*args) return "BAD_ARGS";
+    if (!roster_is_leader(user)) return "FORBIDDEN";
+    if (state == RUNNING) return "MATCH_RUNNING";
+
+    int count = 0;
+    for (int t = 1; t <= MAX_TEAMS; t++)
+        if (roster_team_exists(t)) count++;
+    if (count < MIN_TEAMS) return "NOT_ENOUGH_TEAMS";
+
+    /* Khởi tạo bản đồ: mọi đội về 0, chưa mở bãi nào, 3 lâu đài chưa có chủ */
+    memset(teams, 0, sizeof teams);
+    for (int t = 1; t <= MAX_TEAMS; t++) teams[t].playing = roster_team_exists(t);
+    memset(castle_owner, 0, sizeof castle_owner);
+    start_time = now;
+    ticks_paid = 0;
+    state = RUNNING;
+
+    Push *p = new_push(out, 0);                         /* 0 = gửi cho tất cả */
+    if (p) snprintf(p->line, LINE_CAP, "MATCH_STARTED|%d\n", g_match_seconds);
+    return NULL;
+}
+
+static const char *cmd_map_info(int user, const char *args, char *reply, PushList *out, time_t now) {
+    (void)out;
+    if (*args) return "BAD_ARGS";
+    if (state != RUNNING) return "MATCH_NOT_RUNNING";
+    TeamState *t = my_team(user);
+    if (!t) return "FORBIDDEN";
+
+    int played = (int)(now - start_time);
+    int len = snprintf(reply, LINE_CAP, "OK|%d|%d", g_match_seconds - played,
+                       g_tick_seconds - played % g_tick_seconds);
+    for (int m = 1; m <= MINE_COUNT; m++)
+        len += snprintf(reply + len, LINE_CAP - len, "|%d%d%d",
+                        t->mined[m][WOOD], t->mined[m][STONE], t->mined[m][IRON]);
+    for (int c = 1; c <= CASTLE_COUNT; c++)
+        len += snprintf(reply + len, LINE_CAP - len, "|%d", castle_owner[c]);
+    snprintf(reply + len, LINE_CAP - len, "\n");
+    return NULL;
+}
+
