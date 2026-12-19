@@ -1,8 +1,12 @@
+.vscode/
+.clangd
 *.o
+*.exe
 *.db
 node_modules/
 ui/dist/
 frontend/dist/
 .env
+test_line_io
 test_team_stub
 test_team_sqlite
