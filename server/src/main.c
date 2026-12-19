@@ -1,5 +1,6 @@
 #include "server_net.h"
 #include "auth.h"
+#include "dispatcher.h"
 #include "line_io.h"
 #include "logger.h"
 #include "team.h"
@@ -62,36 +63,6 @@ static void handle_sigint(int sig) {
     server_stop();
 }
 
-static void on_client_line(ClientConn *client, const char *raw_line) {
-    char copy[PROTO_MAX_LINE];
-    snprintf(copy, sizeof(copy), "%s", raw_line);
-
-    ProtoMsg msg;
-    if (proto_parse_line(copy, &msg) != 0) {
-        net_send_line(client->fd, "ERR|0|ERR_BAD_ARGS|Sai dinh dang lenh\n");
-        return;
-    }
-
-    if (strcmp(msg.cmd, CMD_PING) == 0) {
-        char reply[128];
-        snprintf(reply, sizeof(reply), "OK|%s|PONG\n", msg.req_id);
-        net_send_line(client->fd, reply);
-        return;
-    }
-
-    char reply[1024];
-    if (auth_handle_register(client, &msg, reply, (int)sizeof(reply)) ||
-        auth_handle_login(client, &msg, reply, (int)sizeof(reply)) ||
-        auth_handle_logout(client, &msg, reply, (int)sizeof(reply))) {
-        net_send_line(client->fd, reply);
-        return;
-    }
-
-    snprintf(reply, sizeof(reply), "ERR|%s|%s|Lenh chua duoc xu ly: %s\n",
-             msg.req_id, ERR_UNKNOWN_CMD, msg.cmd);
-    net_send_line(client->fd, reply);
-}
-
 static void on_client_disconnect(ClientConn *client) {
     auth_on_disconnect(client);
 }
@@ -129,7 +100,7 @@ int main(int argc, char *argv[]) {
     }
 
     team_set_send_fn(server_send_to_user);
-    server_set_handlers(on_client_line, on_client_disconnect);
+    server_set_handlers(server_dispatch_line, on_client_disconnect);
 
     int listen_fd = server_create_listener(port);
     if (listen_fd < 0) {
