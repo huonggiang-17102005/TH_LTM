@@ -1,4 +1,5 @@
 #include "db.h"
+#include "db_sqlite_transaction.h"
 
 #include <pthread.h>
 #include <sqlite3.h>
@@ -73,6 +74,19 @@ int db_rollback(void) {
     int rc = exec_sql_locked("ROLLBACK;");
     pthread_mutex_unlock(&g_db_mutex);
     return rc;
+}
+
+int db_sqlite_transaction(int (*run)(sqlite3 *, void *), void *context) {
+    if (db_begin() != DB_OK) return DB_ERR;
+    int result = run(g_db, context);
+    if (result == DB_OK) {
+        result = exec_sql_locked("COMMIT;");
+        if (result != DB_OK) exec_sql_locked("ROLLBACK;");
+    } else if (exec_sql_locked("ROLLBACK;") != DB_OK) {
+        result = DB_ERR;
+    }
+    pthread_mutex_unlock(&g_db_mutex);
+    return result;
 }
 
 int db_user_create(const char *username, const char *password_hash, const char *avatar_id, int *out_id) {

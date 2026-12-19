@@ -74,7 +74,7 @@ static void push(void *context, int team, const char *line)
     assert(pthread_mutex_unlock(&mutex) == 0);
 }
 
-static const CastleStore store = {NULL, begin, load, save, take, end, push};
+static const CastleStore store = {NULL, begin, load, save, take, end, push, NULL};
 
 static void expect(int team, const char *command, const char *expected)
 {
@@ -88,8 +88,10 @@ static int send_test_line(void *context, const char *line)
     char input[CASTLE_LINE_CAP];
     size_t length = strlen(line);
     assert(length < sizeof input && line[length - 1] == '\n');
-    memcpy(input, line, length - 1);
-    input[length - 1] = '\0';
+    const char *request_id = strchr(line, '|');
+    assert(request_id && !strncmp(request_id, "|test|", 6));
+    snprintf(input, sizeof input, "%.*s%.*s", (int)(request_id - line), line,
+             (int)(line + length - 1 - (request_id + 5)), request_id + 5);
     return castle_handle(&store, (CastleActor){team, 1}, input, reply);
 }
 
@@ -124,7 +126,7 @@ int main(void)
     expect(2, CASTLE_EQUIP "|1|1", "ERR|FORBIDDEN\n");
 
     int owner = 1;
-    CastleClient owner_client = {&owner, send_test_line};
+    CastleClient owner_client = {&owner, send_test_line, "test"};
     assert(client_castle_equip(owner_client, 1, CASTLE_FENCE));
     assert(!strcmp(reply, "OK|1|1|1|0|0|0\n"));
     expect(1, CASTLE_EQUIP "|1|1", "ERR|ITEM_UNAVAILABLE\n");
@@ -142,12 +144,14 @@ int main(void)
     assert(data.inventory[2][CASTLE_BALLISTA] == 2 && data.castle.walls[2] == 1);
 
     int attacker = 2;
-    CastleClient attacker_client = {&attacker, send_test_line};
+    CastleClient attacker_client = {&attacker, send_test_line, "test"};
     assert(client_castle_attack(attacker_client, 1, CASTLE_BALLISTA, CASTLE_WOOD_WALL, 4));
     assert(!strcmp(reply, "OK|1\n"));
     pushed[strcspn(pushed, "\n")] = '\0';
     CastleAttackEvent event;
-    assert(client_castle_attack_event(pushed, &event));
+    char wire_push[CASTLE_LINE_CAP];
+    snprintf(wire_push, sizeof wire_push, "PUSH_CASTLE_ATTACKED|0%s", strchr(pushed, '|'));
+    assert(client_castle_attack_event(wire_push, &event));
     assert(event.castle_id == 1 && event.attacker_team == 2 && event.destroyed &&
            event.weapon == CASTLE_BALLISTA && event.wall == CASTLE_WOOD_WALL);
     assert(!client_castle_attack_event("CASTLE_ATTACKED|1|2|5|2|1|1", &event));

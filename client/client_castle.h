@@ -8,6 +8,7 @@ typedef struct {
     void *context;
     /* Calls the shared Client Core line sender, which handles partial TCP writes. */
     int (*send_line)(void *, const char *);
+    const char *request_id;
 } CastleClient;
 
 typedef struct {

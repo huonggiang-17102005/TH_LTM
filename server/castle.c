@@ -90,8 +90,11 @@ int castle_handle(const CastleStore *store, CastleActor actor, const char *line,
     result = store->load(store->context, actor.match_id, castle_id, &castle);
     error = result < 0 ? "STORAGE" : "CASTLE_NOT_FOUND";
     if (result != 1) goto rollback;
+    CastleQuestion stored_question;
     const unsigned question_count = sizeof questions / sizeof *questions;
     const Question *question = &questions[castle.question % question_count];
+    Question db_question;
+    unsigned next_question = (castle.question % question_count + 1) % question_count;
     error = NULL;
 
     switch (command) {
@@ -121,12 +124,24 @@ int castle_handle(const CastleStore *store, CastleActor actor, const char *line,
         if (castle.owner_team == actor.team_id) error = "FORBIDDEN";
         else if (command == CAPTURE && args[1] != castle.revision) error = "STALE_CASTLE";
         else if (has_walls(&castle)) error = "CASTLE_DEFENDED";
-        else if (command == CAPTURE) {
+        else if (store->question) {
+            int found = store->question(store->context, castle.question, &stored_question);
+            if (found != 1) error = found == 0 ? "QUESTION_UNAVAILABLE" : "STORAGE";
+            else {
+                db_question.prompt = stored_question.prompt;
+                db_question.answer = stored_question.answer;
+                for (unsigned i = 0; i < CASTLE_OPTION_COUNT; ++i)
+                    db_question.options[i] = stored_question.options[i];
+                question = &db_question;
+                next_question = stored_question.next_id;
+            }
+        }
+        if (!error && command == CAPTURE) {
             if (args[2] < 1 || args[2] > CASTLE_OPTION_COUNT) error = "BAD_ARGS";
             else if (args[2] != question->answer) error = "WRONG_ANSWER";
             else {
                 castle.owner_team = actor.team_id;
-                castle.question = (castle.question % question_count + 1) % question_count;
+                castle.question = next_question;
             }
         }
         break;

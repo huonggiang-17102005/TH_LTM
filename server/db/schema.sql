@@ -111,6 +111,15 @@ CREATE TABLE IF NOT EXISTS inventory (
     FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS castle_combat (
+    castle_id INTEGER PRIMARY KEY REFERENCES castles(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL CHECK (revision BETWEEN 0 AND 4294967295),
+    fence INTEGER NOT NULL CHECK (fence >= 0),
+    wood_wall INTEGER NOT NULL CHECK (wood_wall >= 0),
+    stone_wall INTEGER NOT NULL CHECK (stone_wall >= 0),
+    legend_wall INTEGER NOT NULL CHECK (legend_wall >= 0)
+);
+
 CREATE TABLE IF NOT EXISTS logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     timestamp INTEGER NOT NULL DEFAULT (strftime('%s', 'now')),

@@ -5,6 +5,14 @@
 #include "../common/castle_protocol.h"
 
 enum { CASTLE_WALL_TYPES = 4, CASTLE_OPTION_COUNT = 4 };
+enum { CASTLE_LINE_CAP = 512 };
+
+typedef struct {
+    char prompt[CASTLE_LINE_CAP];
+    char options[CASTLE_OPTION_COUNT][CASTLE_LINE_CAP];
+    unsigned answer;
+    unsigned next_id;
+} CastleQuestion;
 
 typedef struct {
     int owner_team; /* 0 for an unclaimed castle */
@@ -32,9 +40,9 @@ typedef struct {
     int (*end)(void *, int commit);
     /* Optional: enqueue a team-targeted push after a successful commit. */
     void (*push)(void *, int team_id, const char *line);
+    /* 1 = found, 0 = unavailable, -1 = invalid data or storage error. */
+    int (*question)(void *, unsigned current_id, CastleQuestion *);
 } CastleStore;
-
-enum { CASTLE_LINE_CAP = 512 };
 
 /* Input is a single framed line with its delimiter stripped.
    Unknown commands return 0; handled commands write a newline-terminated reply. */

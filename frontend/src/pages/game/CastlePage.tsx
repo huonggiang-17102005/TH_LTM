@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/8bit/button"
 import { RetroCard } from "@/components/ui/RetroCard"
 import { Sprite } from "@/components/ui/Sprite"
+import { wsClient } from "@/lib/wsClient"
 
 const walls = [
   { id: 1, name: "Fence", power: 200 },
@@ -24,6 +25,7 @@ const errors: Record<string, string> = {
   NO_WALL: "Lớp phòng thủ đã bị phá.",
   CASTLE_DEFENDED: "Hãy phá hết lớp phòng thủ trước khi chiếm lâu đài.",
   WRONG_ANSWER: "Đáp án chưa đúng. Bạn có thể thử lại.",
+  QUESTION_UNAVAILABLE: "Lâu đài chưa có bộ câu hỏi.",
   STORAGE: "Máy chủ chưa thể lưu thao tác. Hãy thử lại.",
 }
 
@@ -32,8 +34,8 @@ type CastlePageProps = {
   teamId: number
   teamNames?: Readonly<Record<number, string>>
   inventory?: Readonly<Record<number, number>>
-  request: (command: string) => Promise<string>
-  subscribe: (receive: (line: string) => void) => () => void
+  request?: (command: string) => Promise<string>
+  subscribe?: (receive: (line: string) => void) => () => void
   onInventoryChanged?: () => void
   onBack?: () => void
 }
@@ -41,7 +43,19 @@ type CastlePageProps = {
 type CastleInfo = { owner: number; revision: number; counts: number[] }
 type Question = { revision: number; prompt: string; options: string[] }
 
-async function castleRequest(request: CastlePageProps["request"], command: string) {
+async function sendCastleCommand(command: string) {
+  const [name, ...args] = command.split("|")
+  const fields = await wsClient.sendCommand(name, args)
+  return ["OK", ...fields].join("|")
+}
+
+function listenForCastleAttack(receive: (line: string) => void) {
+  return wsClient.onPush(({ cmd, data }) => {
+    if (cmd === "PUSH_CASTLE_ATTACKED") receive(["CASTLE_ATTACKED", ...data].join("|"))
+  })
+}
+
+async function castleRequest(request: NonNullable<CastlePageProps["request"]>, command: string) {
   const [status, ...fields] = (await request(command)).trimEnd().split("|")
   if (status === "ERR") throw new Error(errors[fields[0]] ?? "Máy chủ từ chối thao tác.")
   if (status !== "OK") throw new Error("Phản hồi lâu đài không hợp lệ.")
@@ -49,7 +63,7 @@ async function castleRequest(request: CastlePageProps["request"], command: strin
 }
 
 function describeError(error: unknown) {
-  return error instanceof Error ? error.message : "Không thể kết nối máy chủ."
+  return error instanceof Error ? errors[error.message] ?? error.message : "Không thể kết nối máy chủ."
 }
 
 export default function CastlePage(props: CastlePageProps) {
@@ -57,7 +71,8 @@ export default function CastlePage(props: CastlePageProps) {
 }
 
 function CastleDetail({
-  castleId, teamId, teamNames, inventory, request, subscribe, onInventoryChanged, onBack,
+  castleId, teamId, teamNames, inventory, request = sendCastleCommand,
+  subscribe = listenForCastleAttack, onInventoryChanged, onBack,
 }: CastlePageProps) {
   const [info, setInfo] = useState<CastleInfo | null>(null)
   const [question, setQuestion] = useState<Question | null>(null)
