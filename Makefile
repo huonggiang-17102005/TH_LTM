@@ -7,9 +7,9 @@ else
   NET_LIBS =
 endif
 
-.PHONY: all clean test-team test-line test-logger test-server test-auth test-acl
+.PHONY: all clean test-team test-line test-logger test-server test-auth test-acl test-client
 
-all: quiz_server_stub test_team_stub test_line_io test_logger test_server_multi test_auth_register test_auth_session test_access_control
+all: quiz_server_stub test_team_stub test_line_io test_logger test_server_multi test_auth_register test_auth_session test_access_control test_client_net
 
 quiz_server_stub: server/db/db_stub.c server/src/line_io.c server/src/logger.c server/src/server_net.c server/src/auth.c server/src/dispatcher.c server/src/team.c server/src/main.c
 	$(CC) $(CFLAGS) -o $@ $^ $(NET_LIBS)
@@ -18,6 +18,9 @@ quiz_server: server/db/db.c server/src/line_io.c server/src/logger.c server/src/
 	$(CC) $(CFLAGS) -DUSE_SQLITE -o $@ $^ -lsqlite3 $(NET_LIBS)
 
 test_access_control: server/db/db_stub.c server/src/line_io.c server/src/logger.c server/src/server_net.c server/src/auth.c server/src/dispatcher.c server/src/team.c tests/test_access_control.c
+	$(CC) $(CFLAGS) -o $@ $^ $(NET_LIBS)
+
+test_client_net: server/db/db_stub.c server/src/line_io.c server/src/logger.c server/src/server_net.c server/src/auth.c server/src/dispatcher.c server/src/team.c client_core/client_net.c client_core/client_team.c tests/test_client_net.c
 	$(CC) $(CFLAGS) -o $@ $^ $(NET_LIBS)
 
 test_auth_register: server/db/db_stub.c server/src/line_io.c server/src/logger.c server/src/server_net.c server/src/auth.c tests/test_auth_register.c
@@ -43,4 +46,4 @@ test_team_sqlite: server/db/db.c server/src/team.c client_core/client_team.c tes
 	$(CC) $(CFLAGS) -o $@ $^ -lsqlite3
 
 clean:
-	rm -f quiz_server quiz_server_stub test_line_io test_logger test_server_multi test_auth_register test_auth_session test_access_control test_team_stub test_team_sqlite *.o *.exe *.log
+	rm -f quiz_server quiz_server_stub test_line_io test_logger test_server_multi test_auth_register test_auth_session test_access_control test_client_net test_team_stub test_team_sqlite *.o *.exe *.log
