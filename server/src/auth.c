@@ -247,3 +247,78 @@ int auth_handle_register(ClientConn *client, const ProtoMsg *msg, char *out_repl
              msg->req_id, new_user_id, username, avatar_id);
     return 1;
 }
+
+int auth_handle_login(ClientConn *client, const ProtoMsg *msg, char *out_reply, int out_sz) {
+    if (!client || !msg || !out_reply || out_sz <= 0) return 0;
+    if (strcmp(msg->cmd, CMD_AUTH_LOGIN) != 0) return 0;
+
+    if (msg->argc < 2) {
+        snprintf(out_reply, out_sz, "ERR|%s|%s|Thieu ten dang nhap hoac mat khau\n",
+                 msg->req_id, ERR_BAD_ARGS);
+        return 1;
+    }
+
+    if (client->user_id > 0) {
+        snprintf(out_reply, out_sz, "ERR|%s|%s|Ket noi nay da dang nhap roi\n",
+                 msg->req_id, ERR_ALREADY_ONLINE);
+        return 1;
+    }
+
+    const char *username = msg->argv[0];
+    const char *password = msg->argv[1];
+
+    DbUser user;
+    if (db_user_find_by_username(username, &user) != DB_OK) {
+        LOG_WARN(0, "AUTH_LOGIN_FAIL", "Khong tim thay tai khoan '%s'", username);
+        snprintf(out_reply, out_sz, "ERR|%s|%s|Ten dang nhap hoac mat khau khong dung.\n",
+                 msg->req_id, ERR_AUTH);
+        return 1;
+    }
+
+    if (!auth_verify_password(username, password, user.password_hash)) {
+        LOG_WARN(user.id, "AUTH_LOGIN_FAIL", "Sai mat khau cho tai khoan '%s'", username);
+        snprintf(out_reply, out_sz, "ERR|%s|%s|Ten dang nhap hoac mat khau khong dung.\n",
+                 msg->req_id, ERR_AUTH);
+        return 1;
+    }
+
+    /* Kiem tra tai khoan co dang dang nhap o ket noi khac khong */
+    if (server_find_client_by_user(user.id) != NULL) {
+        LOG_WARN(user.id, "AUTH_DUPLICATE", "Tai khoan '%s' dang online o ket noi khac", username);
+        snprintf(out_reply, out_sz, "ERR|%s|%s|Tai khoan dang dang nhap o noi khac\n",
+                 msg->req_id, ERR_ALREADY_ONLINE);
+        return 1;
+    }
+
+    client->user_id = user.id;
+    LOG_INFO(user.id, "AUTH_LOGIN", "Tai khoan '%s' dang nhap thanh cong (fd=%d)",
+             user.username, client->fd);
+    snprintf(out_reply, out_sz, "OK|%s|%d|%s|%s\n",
+             msg->req_id, user.id, user.username, user.avatar_id);
+    return 1;
+}
+
+int auth_handle_logout(ClientConn *client, const ProtoMsg *msg, char *out_reply, int out_sz) {
+    if (!client || !msg || !out_reply || out_sz <= 0) return 0;
+    if (strcmp(msg->cmd, CMD_AUTH_LOGOUT) != 0) return 0;
+
+    if (client->user_id <= 0) {
+        snprintf(out_reply, out_sz, "ERR|%s|%s|Chua dang nhap\n",
+                 msg->req_id, ERR_UNAUTHORIZED);
+        return 1;
+    }
+
+    int old_uid = client->user_id;
+    client->user_id = 0;
+    LOG_INFO(old_uid, "AUTH_LOGOUT", "Nguoi choi dang xuat (fd=%d)", client->fd);
+    snprintf(out_reply, out_sz, "OK|%s|%d\n", msg->req_id, old_uid);
+    return 1;
+}
+
+void auth_on_disconnect(ClientConn *client) {
+    if (!client || client->user_id <= 0) return;
+    int uid = client->user_id;
+    LOG_INFO(uid, "SESSION_CLEANUP", "Giai phong phien dang nhap do mat ket noi (fd=%d)",
+             client->fd);
+    client->user_id = 0;
+}

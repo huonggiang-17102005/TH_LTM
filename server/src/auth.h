@@ -21,4 +21,13 @@ int auth_validate_password(const char *password);
  */
 int auth_handle_register(ClientConn *client, const ProtoMsg *msg, char *out_reply, int out_sz);
 
+/* Xu ly lenh AUTH_LOGIN|req_id|username|password (kem kiem tra trung phien online) */
+int auth_handle_login(ClientConn *client, const ProtoMsg *msg, char *out_reply, int out_sz);
+
+/* Xu ly lenh AUTH_LOGOUT|req_id */
+int auth_handle_logout(ClientConn *client, const ProtoMsg *msg, char *out_reply, int out_sz);
+
+/* Don dep phien khi client mat ket noi TCP */
+void auth_on_disconnect(ClientConn *client);
+
 #endif /* AUTH_H */

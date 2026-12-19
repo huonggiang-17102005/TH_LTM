@@ -80,7 +80,9 @@ static void on_client_line(ClientConn *client, const char *raw_line) {
     }
 
     char reply[1024];
-    if (auth_handle_register(client, &msg, reply, (int)sizeof(reply))) {
+    if (auth_handle_register(client, &msg, reply, (int)sizeof(reply)) ||
+        auth_handle_login(client, &msg, reply, (int)sizeof(reply)) ||
+        auth_handle_logout(client, &msg, reply, (int)sizeof(reply))) {
         net_send_line(client->fd, reply);
         return;
     }
@@ -91,7 +93,7 @@ static void on_client_line(ClientConn *client, const char *raw_line) {
 }
 
 static void on_client_disconnect(ClientConn *client) {
-    (void)client;
+    auth_on_disconnect(client);
 }
 
 int main(int argc, char *argv[]) {

@@ -9,7 +9,7 @@ endif
 
 .PHONY: all clean test-team test-line test-logger test-server test-auth
 
-all: quiz_server_stub test_team_stub test_line_io test_logger test_server_multi test_auth_register
+all: quiz_server_stub test_team_stub test_line_io test_logger test_server_multi test_auth_register test_auth_session
 
 quiz_server_stub: server/db/db_stub.c server/src/line_io.c server/src/logger.c server/src/server_net.c server/src/auth.c server/src/team.c server/src/main.c
 	$(CC) $(CFLAGS) -o $@ $^ $(NET_LIBS)
@@ -17,7 +17,10 @@ quiz_server_stub: server/db/db_stub.c server/src/line_io.c server/src/logger.c s
 quiz_server: server/db/db.c server/src/line_io.c server/src/logger.c server/src/server_net.c server/src/auth.c server/src/team.c server/src/main.c
 	$(CC) $(CFLAGS) -DUSE_SQLITE -o $@ $^ -lsqlite3 $(NET_LIBS)
 
-test_auth_register: server/db/db_stub.c server/src/line_io.c server/src/logger.c server/src/auth.c tests/test_auth_register.c
+test_auth_register: server/db/db_stub.c server/src/line_io.c server/src/logger.c server/src/server_net.c server/src/auth.c tests/test_auth_register.c
+	$(CC) $(CFLAGS) -o $@ $^ $(NET_LIBS)
+
+test_auth_session: server/db/db_stub.c server/src/line_io.c server/src/logger.c server/src/server_net.c server/src/auth.c tests/test_auth_session.c
 	$(CC) $(CFLAGS) -o $@ $^ $(NET_LIBS)
 
 test_line_io: server/src/line_io.c tests/test_line_io.c
@@ -37,4 +40,4 @@ test_team_sqlite: server/db/db.c server/src/team.c client_core/client_team.c tes
 	$(CC) $(CFLAGS) -o $@ $^ -lsqlite3
 
 clean:
-	rm -f quiz_server quiz_server_stub test_line_io test_logger test_server_multi test_auth_register test_team_stub test_team_sqlite *.o *.exe *.log
+	rm -f quiz_server quiz_server_stub test_line_io test_logger test_server_multi test_auth_register test_auth_session test_team_stub test_team_sqlite *.o *.exe *.log

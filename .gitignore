@@ -12,6 +12,7 @@ test_line_io
 test_logger
 test_server_multi
 test_auth_register
+test_auth_session
 test_team_stub
 test_team_sqlite
 quiz_server
