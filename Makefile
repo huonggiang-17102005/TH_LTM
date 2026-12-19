@@ -1,15 +1,30 @@
 CC = gcc
 CFLAGS = -Wall -Wextra -g -pthread -Icommon -Iserver/db -Iserver/src -Iclient_core
 
-.PHONY: all clean test-team test-line test-logger
+ifeq ($(OS),Windows_NT)
+  NET_LIBS = -lws2_32
+else
+  NET_LIBS =
+endif
 
-all: test_team_stub test_line_io test_logger
+.PHONY: all clean test-team test-line test-logger test-server
+
+all: quiz_server_stub test_team_stub test_line_io test_logger test_server_multi
+
+quiz_server_stub: server/db/db_stub.c server/src/line_io.c server/src/logger.c server/src/server_net.c server/src/team.c server/src/main.c
+	$(CC) $(CFLAGS) -o $@ $^ $(NET_LIBS)
+
+quiz_server: server/db/db.c server/src/line_io.c server/src/logger.c server/src/server_net.c server/src/team.c server/src/main.c
+	$(CC) $(CFLAGS) -DUSE_SQLITE -o $@ $^ -lsqlite3 $(NET_LIBS)
 
 test_line_io: server/src/line_io.c tests/test_line_io.c
-	$(CC) $(CFLAGS) -o $@ $^
+	$(CC) $(CFLAGS) -o $@ $^ $(NET_LIBS)
 
 test_logger: server/db/db_stub.c server/src/logger.c tests/test_logger.c
 	$(CC) $(CFLAGS) -o $@ $^
+
+test_server_multi: server/db/db_stub.c server/src/line_io.c server/src/logger.c server/src/server_net.c tests/test_server_multi.c
+	$(CC) $(CFLAGS) -o $@ $^ $(NET_LIBS)
 
 test_team_stub: server/db/db_stub.c server/src/team.c client_core/client_team.c tests/test_team.c
 	$(CC) $(CFLAGS) -o $@ $^
@@ -19,4 +34,4 @@ test_team_sqlite: server/db/db.c server/src/team.c client_core/client_team.c tes
 	$(CC) $(CFLAGS) -o $@ $^ -lsqlite3
 
 clean:
-	rm -f test_line_io test_logger test_team_stub test_team_sqlite *.o *.exe *.log
+	rm -f quiz_server quiz_server_stub test_line_io test_logger test_server_multi test_team_stub test_team_sqlite *.o *.exe *.log
