@@ -1,6 +1,7 @@
 import { useState } from "react"
 import LoginPage from "@/pages/login/LoginPage"
 import RegisterPage from "@/pages/login/RegisterPage"
+import MenuPage from "@/pages/menu/MenuPage"
 import LobbyPage, { type UserSession } from "@/pages/lobby/LobbyPage"
 import { RetroBackground } from "@/components/ui/RetroBackground"
 import { RetroCard } from "@/components/ui/RetroCard"
@@ -8,7 +9,7 @@ import { Button } from "@/components/ui/button"
 import { wsClient } from "@/lib/wsClient"
 import { SPRITES, type SpriteId } from "@/sprites"
 
-type Screen = "login" | "register" | "lobby" | "game" | "result"
+type Screen = "login" | "register" | "menu" | "lobby" | "game" | "result"
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>("login")
@@ -27,7 +28,7 @@ export default function App() {
             ? (avatarId as SpriteId)
             : "creature_knight",
       })
-      setScreen("lobby")
+      setScreen("menu")
     } catch (err) {
       alert(err instanceof Error ? err.message : "Đăng nhập thất bại")
     }
@@ -51,6 +52,22 @@ export default function App() {
       <RegisterPage
         onGoToLogin={() => setScreen("login")}
         onRegister={handleRegister}
+      />
+    )
+  }
+
+  if (screen === "menu" && user) {
+    return (
+      <MenuPage
+        user={user}
+        onGoToLobby={() => setScreen("lobby")}
+        onChangeAvatar={(avatarId) =>
+          setUser((prev) => (prev ? { ...prev, avatarId } : prev))
+        }
+        onLogout={() => {
+          setUser(null)
+          setScreen("login")
+        }}
       />
     )
   }
