@@ -1,4 +1,5 @@
 #include "server_net.h"
+#include "auth.h"
 #include "line_io.h"
 #include "logger.h"
 #include "team.h"
@@ -78,7 +79,12 @@ static void on_client_line(ClientConn *client, const char *raw_line) {
         return;
     }
 
-    char reply[256];
+    char reply[1024];
+    if (auth_handle_register(client, &msg, reply, (int)sizeof(reply))) {
+        net_send_line(client->fd, reply);
+        return;
+    }
+
     snprintf(reply, sizeof(reply), "ERR|%s|%s|Lenh chua duoc xu ly: %s\n",
              msg.req_id, ERR_UNKNOWN_CMD, msg.cmd);
     net_send_line(client->fd, reply);
