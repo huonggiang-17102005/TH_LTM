@@ -307,3 +307,120 @@ static const char *cmd_match_result(int user, const char *args, char *reply, Pus
     return NULL;
 }
 
+enum { MAX_INVITES = 100, PENDING = 0, ACCEPTED = 1, DECLINED = 2 };
+typedef struct { int team, from, to, status; } Invite;
+static Invite invites[MAX_INVITES + 1];                 /* invites[1] = lời mời số 1 */
+static int invite_count;
+
+static const char *cmd_team_invite(int user, const char *args, char *reply, PushList *out, time_t now) {
+    (void)now;
+    if (!roster_is_leader(user)) return "FORBIDDEN";
+    if (strchr(args, '|')) return "BAD_ARGS";
+    int to = roster_find_user(args);
+    if (!to) return "USER_NOT_FOUND";
+    if (roster_team_of(to)) return "ALREADY_IN_TEAM";
+    int team = roster_team_of(user);
+    if (roster_member_count(team) >= TEAM_SIZE_MAX) return "TEAM_FULL";
+    for (int i = 1; i <= invite_count; i++)
+        if (invites[i].team == team && invites[i].to == to && invites[i].status == PENDING)
+            return "ALREADY_INVITED";
+    if (invite_count == MAX_INVITES) return "TOO_MANY_INVITES";
+
+    int id = ++invite_count;
+    invites[id] = (Invite){team, user, to, PENDING};
+    snprintf(reply, LINE_CAP, "OK|%d\n", id);
+
+    Push *p = new_push(out, to);                        /* báo cho người được mời */
+    if (p) snprintf(p->line, LINE_CAP, "INVITE_NEW|%d|%d|%s|%s\n",
+                    id, team, roster_team_name(team), roster_user_name(user));
+    return NULL;
+}
+
+static const char *cmd_invite_reply(int user, const char *args, char *reply, PushList *out, time_t now) {
+    (void)reply; (void)now;
+    int id, accept;
+    char extra;
+    if (sscanf(args, "%4d|%1d%c", &id, &accept, &extra) != 2 || accept < 0 || accept > 1)
+        return "BAD_ARGS";
+    if (id < 1 || id > invite_count) return "INVITE_NOT_FOUND";
+    Invite *inv = &invites[id];
+    if (inv->to != user) return "FORBIDDEN";            /* không ai trả lời hộ được */
+    if (inv->status != PENDING) return "INVITE_NOT_FOUND";
+
+    if (accept) {                                       /* kiểm tra LẠI ngay lúc này */
+        if (roster_team_of(user)) return "ALREADY_IN_TEAM";
+        if (roster_member_count(inv->team) >= TEAM_SIZE_MAX) return "TEAM_FULL";
+        if (!roster_add_member(inv->team, user)) return "STORAGE";
+    }
+    inv->status = accept ? ACCEPTED : DECLINED;
+
+    Push *p = new_push(out, inv->from);                 /* báo cho đội trưởng */
+    if (p) snprintf(p->line, LINE_CAP, "INVITE_RESULT|%d|%s|%d\n", id, roster_user_name(user), accept);
+    return NULL;
+}
+
+static const char *cmd_invite_list(int user, const char *args, char *reply, PushList *out, time_t now) {
+    (void)out; (void)now;
+    if (*args) return "BAD_ARGS";
+    int len = snprintf(reply, LINE_CAP, "OK");
+    for (int i = 1; i <= invite_count; i++) {
+        const Invite *inv = &invites[i];
+        if (inv->to != user || inv->status != PENDING) continue;
+        if (len > LINE_CAP - 100) break;                /* hết chỗ trong dòng */
+        len += snprintf(reply + len, LINE_CAP - len, "|%d|%d|%s|%s", i, inv->team,
+                        roster_team_name(inv->team), roster_user_name(inv->from));
+    }
+    snprintf(reply + len, LINE_CAP - len, "\n");
+    return NULL;
+}
+
+/* Lệnh tạm, xóa khi có phần của B: DEV_TEAM|tên_đội tạo đội và làm đội trưởng */
+static const char *cmd_dev_team(int user, const char *args, char *reply, PushList *out, time_t now) {
+    (void)out; (void)now;
+    if (!*args || strchr(args, '|') || strlen(args) >= NAME_CAP) return "BAD_ARGS";
+    int team = roster_dev_create_team(user, args);
+    if (!team) return "ALREADY_IN_TEAM";
+    snprintf(reply, LINE_CAP, "OK|%d\n", team);
+    return NULL;
+}
+
+void game_dev_add_user(int user, const char *name) {
+    pthread_mutex_lock(&lock);
+    roster_dev_add_user(user, name);
+    pthread_mutex_unlock(&lock);
+}
+
+typedef const char *(*CommandFn)(int user, const char *args, char *reply, PushList *out, time_t now);
+
+static const struct { const char *name; CommandFn fn; } COMMANDS[] = {
+    {"TEAM_INVITE", cmd_team_invite},   {"INVITE_REPLY", cmd_invite_reply},
+    {"INVITE_LIST", cmd_invite_list},   {"MATCH_START", cmd_match_start},
+    {"MAP_INFO", cmd_map_info},         {"MINE_QUESTION", cmd_mine_question},
+    {"MINE_ANSWER", cmd_mine_answer},   {"SHOP_BUY", cmd_shop_buy},
+    {"INVENTORY", cmd_inventory},       {"RES_LIST", cmd_res_list},
+    {"MATCH_RESULT", cmd_match_result}, {"DEV_TEAM", cmd_dev_team},
+};
+
+int game_handle(int user, const char *line, char reply[LINE_CAP], time_t now) {
+    size_t name_len = strcspn(line, "|");               /* tên lệnh dài bao nhiêu chữ */
+    const char *args = line[name_len] == '|' ? line + name_len + 1 : "";
+
+    for (size_t i = 0; i < sizeof COMMANDS / sizeof COMMANDS[0]; i++) {
+        if (strlen(COMMANDS[i].name) != name_len) continue;
+        if (strncmp(line, COMMANDS[i].name, name_len) != 0) continue;
+
+        PushList out = {0};
+        snprintf(reply, LINE_CAP, "OK\n");
+        pthread_mutex_lock(&lock);                      /* cầm chìa */
+        const char *error = COMMANDS[i].fn(user, args, reply, &out, now);
+        pthread_mutex_unlock(&lock);                    /* trả chìa */
+
+        if (error) {
+            snprintf(reply, LINE_CAP, "ERR|%s\n", error);
+            out.count = 0;                              /* lỗi thì không báo gì cho ai */
+        }
+        send_pushes(&out);
+        return 1;
+    }
+    return 0;                                           /* không phải lệnh của C */
+}
