@@ -22,7 +22,4 @@ void game_tick(time_t now);
 /* Phần của D gọi khi một đội chiếm được lâu đài */
 void game_set_castle_owner(int castle, int team);
 
-/* Lệnh tạm khi chưa có phần của A và B */
-void game_dev_add_user(int user, const char *name);
-
 #endif

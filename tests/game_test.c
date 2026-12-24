@@ -4,6 +4,65 @@
 #include <stdio.h>
 #include <string.h>
 
+/* ===== Bản giả phần của B, CHỈ dùng trong file test này =====
+   game.c cần hỏi "ai là ai, ai ở đội nào" qua các hàm trong roster.h.
+   Test tự làm các hàm đó bằng mảng trong RAM, nên chạy được khi B chưa xong.
+   Server thật không dùng đoạn này: nó dùng hàm thật của B. */
+
+static char user_name[MAX_USERS + 1][NAME_CAP];   /* "" = chưa có người */
+static int user_team[MAX_USERS + 1];              /* 0 = chưa có đội */
+static int team_leader[MAX_TEAMS + 1];            /* 0 = đội chưa tồn tại */
+static char team_name[MAX_TEAMS + 1][NAME_CAP];
+
+static int valid_user(int user) { return user >= 1 && user <= MAX_USERS && user_name[user][0]; }
+
+int roster_find_user(const char *name) {
+    for (int u = 1; u <= MAX_USERS; u++)
+        if (user_name[u][0] && strcmp(user_name[u], name) == 0) return u;
+    return 0;
+}
+
+const char *roster_user_name(int user) { return valid_user(user) ? user_name[user] : ""; }
+int roster_team_of(int user) { return valid_user(user) ? user_team[user] : 0; }
+int roster_team_exists(int team) { return team >= 1 && team <= MAX_TEAMS && team_leader[team]; }
+const char *roster_team_name(int team) { return roster_team_exists(team) ? team_name[team] : ""; }
+
+int roster_is_leader(int user) {
+    int team = roster_team_of(user);
+    return team && team_leader[team] == user;
+}
+
+int roster_member_count(int team) {
+    int count = 0;
+    for (int u = 1; u <= MAX_USERS; u++)
+        if (team && user_team[u] == team) count++;
+    return count;
+}
+
+int roster_add_member(int team, int user) {
+    if (!roster_team_exists(team) || !valid_user(user) || user_team[user]) return 0;
+    user_team[user] = team;
+    return 1;
+}
+
+/* Hai hàm chỉ test có: thêm người và lập đội */
+static void fake_add_user(int user, const char *name) {
+    snprintf(user_name[user], NAME_CAP, "%s", name);
+}
+
+static int fake_create_team(int leader, const char *name) {   /* trả mã đội mới */
+    for (int t = 1; t <= MAX_TEAMS; t++) {
+        if (team_leader[t]) continue;
+        team_leader[t] = leader;
+        snprintf(team_name[t], NAME_CAP, "%s", name);
+        user_team[leader] = t;
+        return t;
+    }
+    return 0;
+}
+
+/* ===== Hết bản giả ===== */
+
 static char reply[LINE_CAP];
 static char last_push[LINE_CAP];
 static int last_push_user = -1;
@@ -28,11 +87,11 @@ int main(void) {
     for (int u = 1; u <= 5; u++) {                       /* 5 người: u1..u5 */
         char name[8];
         snprintf(name, sizeof name, "u%d", u);
-        game_dev_add_user(u, name);
+        fake_add_user(u, name);
     }
 
     /* --- Mời vào đội --- */
-    expect(1, "DEV_TEAM|Rong", 0, "OK|1\n");             /* u1 lập đội 1 */
+    assert(fake_create_team(1, "Rong") == 1);            /* u1 lập đội 1 */
     expect(2, "TEAM_INVITE|u3", 0, "ERR|FORBIDDEN\n");   /* u2 không phải đội trưởng */
     expect(1, "TEAM_INVITE|ai_do", 0, "ERR|USER_NOT_FOUND\n");
     expect(1, "TEAM_INVITE|u2", 0, "OK|1\n");
@@ -52,7 +111,7 @@ int main(void) {
 
     /* --- Bắt đầu trận --- */
     expect(1, "MATCH_START", 0, "ERR|NOT_ENOUGH_TEAMS\n");
-    expect(4, "DEV_TEAM|Ho", 0, "OK|2\n");               /* u4 lập đội 2 */
+    assert(fake_create_team(4, "Ho") == 2);              /* u4 lập đội 2 */
     expect(2, "MATCH_START", 0, "ERR|FORBIDDEN\n");
     expect(1, "SHOP_BUY|1|1", 0, "ERR|MATCH_NOT_RUNNING\n");
     expect(1, "MATCH_START", 0, "OK\n");

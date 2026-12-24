@@ -15,8 +15,4 @@ const char *roster_team_name(int team);
 int roster_member_count(int team);
 int roster_add_member(int team, int user);   /* 1 nếu thêm được */
 
-/* Hai hàm chỉ bản giả có, để tự thử */
-int roster_dev_add_user(int user, const char *name);
-int roster_dev_create_team(int leader, const char *team_name);
-
 #endif

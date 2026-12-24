@@ -374,22 +374,6 @@ static const char *cmd_invite_list(int user, const char *args, char *reply, Push
     return NULL;
 }
 
-/* Lệnh tạm, xóa khi có phần của B: DEV_TEAM|tên_đội tạo đội và làm đội trưởng */
-static const char *cmd_dev_team(int user, const char *args, char *reply, PushList *out, time_t now) {
-    (void)out; (void)now;
-    if (!*args || strchr(args, '|') || strlen(args) >= NAME_CAP) return "BAD_ARGS";
-    int team = roster_dev_create_team(user, args);
-    if (!team) return "ALREADY_IN_TEAM";
-    snprintf(reply, LINE_CAP, "OK|%d\n", team);
-    return NULL;
-}
-
-void game_dev_add_user(int user, const char *name) {
-    pthread_mutex_lock(&lock);
-    roster_dev_add_user(user, name);
-    pthread_mutex_unlock(&lock);
-}
-
 typedef const char *(*CommandFn)(int user, const char *args, char *reply, PushList *out, time_t now);
 
 static const struct { const char *name; CommandFn fn; } COMMANDS[] = {
@@ -398,7 +382,7 @@ static const struct { const char *name; CommandFn fn; } COMMANDS[] = {
     {"MAP_INFO", cmd_map_info},         {"MINE_QUESTION", cmd_mine_question},
     {"MINE_ANSWER", cmd_mine_answer},   {"SHOP_BUY", cmd_shop_buy},
     {"INVENTORY", cmd_inventory},       {"RES_LIST", cmd_res_list},
-    {"MATCH_RESULT", cmd_match_result}, {"DEV_TEAM", cmd_dev_team},
+    {"MATCH_RESULT", cmd_match_result}, 
 };
 
 int game_handle(int user, const char *line, char reply[LINE_CAP], time_t now) {
