@@ -15,6 +15,7 @@ test_auth_register
 test_auth_session
 test_access_control
 test_client_net
+test_client_auth
 test_team_stub
 test_team_sqlite
 quiz_server
