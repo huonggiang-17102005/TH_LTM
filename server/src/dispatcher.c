@@ -4,10 +4,37 @@
 #include "logger.h"
 #include "team.h"
 #include "../game.h"
+#include "../../common/castle_protocol.h"
 #include "../../common/protocol_auth.h"
 
 #include <stdio.h>
 #include <string.h>
+
+static void log_castle_command(int user_id, const char *cmd, const char *args,
+                               const char *game_reply) {
+    if (strcmp(cmd, CASTLE_EQUIP) != 0 &&
+        strcmp(cmd, CASTLE_ATTACK) != 0 &&
+        strcmp(cmd, CASTLE_CAPTURE) != 0) {
+        return;
+    }
+
+    const char *params = (args && args[0] == '|') ? args + 1 : "";
+    if (!strncmp(game_reply, "ERR|", 4)) {
+        int err_len = (int)strcspn(game_reply + 4, "\r\n");
+        LOG_WARN(user_id, cmd, "Thao tac that bai (args=%s, err=%.*s)",
+                 params, err_len, game_reply + 4);
+        return;
+    }
+
+    const char *payload = strchr(game_reply, '|');
+    if (payload) {
+        int pay_len = (int)strcspn(payload + 1, "\r\n");
+        LOG_INFO(user_id, cmd, "Thao tac thanh cong (args=%s, result=%.*s)",
+                 params, pay_len, payload + 1);
+    } else {
+        LOG_INFO(user_id, cmd, "Thao tac thanh cong (args=%s)", params);
+    }
+}
 
 int server_is_public_command(const char *cmd) {
     if (!cmd) return 0;
@@ -72,6 +99,7 @@ void server_dispatch_line(ClientConn *client, const char *raw_line) {
     const char *args = request_id ? strchr(request_id + 1, '|') : NULL;
     snprintf(command, sizeof command, "%s%s", msg.cmd, args ? args : "");
     if (game_handle(client->user_id, command, game_reply, time(NULL))) {
+        log_castle_command(client->user_id, msg.cmd, args, game_reply);
         const char *payload = strchr(game_reply, '|');
         if (!strncmp(game_reply, "ERR|", 4)) {
             int length = (int)strcspn(game_reply + 4, "\r\n");
