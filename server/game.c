@@ -1,4 +1,5 @@
 #include "game.h"
+#include "castle.h"
 #include "roster.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -33,7 +34,8 @@ static enum { WAITING, RUNNING, ENDED } state = WAITING;
 static time_t start_time;               /* giây bắt đầu trận */
 static int ticks_paid;                  /* đã phát tài nguyên mấy lần */
 static TeamState teams[MAX_TEAMS + 1];  /* teams[2] = đội số 2 */
-static int castle_owner[CASTLE_COUNT + 1];
+static CastleState castles[CASTLE_COUNT + 1];
+static uint32_t castle_revision;
 static PushFn push_fn;
 
 int g_tick_seconds = TICK_SECONDS;
@@ -51,9 +53,10 @@ static Push *new_push(PushList *out, int user) {
 
 /* Thêm cùng một tin cho mọi thành viên của một đội */
 static void push_to_team(PushList *out, int team, const char *line) {
-    for (int u = 1; u <= MAX_USERS; u++) {
-        if (roster_team_of(u) != team) continue;
-        Push *p = new_push(out, u);
+    int users[TEAM_SIZE_MAX];
+    int count = roster_team_members(team, users, TEAM_SIZE_MAX);
+    for (int i = 0; i < count; i++) {
+        Push *p = new_push(out, users[i]);
         if (p) snprintf(p->line, LINE_CAP, "%s", line);
     }
 }
@@ -61,7 +64,7 @@ static void push_to_team(PushList *out, int team, const char *line) {
 /* Đội của người này, nếu đội đang chơi. Không thì NULL */
 static TeamState *my_team(int user) {
     int id = roster_team_of(user);
-    return (id && teams[id].playing) ? &teams[id] : NULL;
+    return (id > 0 && id <= MAX_TEAMS && teams[id].playing) ? &teams[id] : NULL;
 }
 
 static const char *cmd_match_start(int user, const char *args, char *reply, PushList *out, time_t now) {
@@ -78,7 +81,11 @@ static const char *cmd_match_start(int user, const char *args, char *reply, Push
     /* Khởi tạo bản đồ: mọi đội về 0, chưa mở bãi nào, 3 lâu đài chưa có chủ */
     memset(teams, 0, sizeof teams);
     for (int t = 1; t <= MAX_TEAMS; t++) teams[t].playing = roster_team_exists(t);
-    memset(castle_owner, 0, sizeof castle_owner);
+    memset(castles, 0, sizeof castles);
+    for (int c = 1; c <= CASTLE_COUNT; ++c) {
+        castles[c].question = (unsigned)(c - 1);
+        castles[c].revision = ++castle_revision;
+    }
     start_time = now;
     ticks_paid = 0;
     state = RUNNING;
@@ -102,7 +109,7 @@ static const char *cmd_map_info(int user, const char *args, char *reply, PushLis
         len += snprintf(reply + len, LINE_CAP - len, "|%d%d%d",
                         t->mined[m][WOOD], t->mined[m][STONE], t->mined[m][IRON]);
     for (int c = 1; c <= CASTLE_COUNT; c++)
-        len += snprintf(reply + len, LINE_CAP - len, "|%d", castle_owner[c]);
+        len += snprintf(reply + len, LINE_CAP - len, "|%d", castles[c].owner_team);
     snprintf(reply + len, LINE_CAP - len, "\n");
     return NULL;
 }
@@ -198,7 +205,7 @@ void game_tick(time_t now) {
                     if (teams[t].mined[m][IRON])  teams[t].res.iron  += 5;
                 }
                 for (int c = 1; c <= CASTLE_COUNT; c++)
-                    if (castle_owner[c] == t) teams[t].res.gold += 5;
+                    if (castles[c].owner_team == t) teams[t].res.gold += 5;
             }
         }
         if (paid_now) {
@@ -221,7 +228,10 @@ void game_tick(time_t now) {
 
 void game_set_castle_owner(int castle, int team) {
     pthread_mutex_lock(&lock);
-    if (castle >= 1 && castle <= CASTLE_COUNT) castle_owner[castle] = team;
+    if (castle >= 1 && castle <= CASTLE_COUNT) {
+        castles[castle].owner_team = team;
+        castles[castle].revision = ++castle_revision;
+    }
     pthread_mutex_unlock(&lock);
 }
 
@@ -264,13 +274,14 @@ static const char *cmd_inventory(int user, const char *args, char *reply, PushLi
 
 /* So sánh 2 đội theo đề: vàng -> sắt -> đá -> gỗ. Số âm = đội a xếp trên */
 static int compare_teams(const void *a, const void *b) {
-    const Res *x = &teams[*(const int *)a].res;
-    const Res *y = &teams[*(const int *)b].res;
+    int first = *(const int *)a, second = *(const int *)b;
+    const Res *x = &teams[first].res;
+    const Res *y = &teams[second].res;
     if (x->gold  != y->gold)  return x->gold  > y->gold  ? -1 : 1;
     if (x->iron  != y->iron)  return x->iron  > y->iron  ? -1 : 1;
     if (x->stone != y->stone) return x->stone > y->stone ? -1 : 1;
     if (x->wood  != y->wood)  return x->wood  > y->wood  ? -1 : 1;
-    return 0;
+    return first - second;
 }
 
 /* OK|đội|vàng|sắt|đá|gỗ|đội|vàng|... đội đứng đầu ghi trước */
@@ -382,8 +393,77 @@ static const struct { const char *name; CommandFn fn; } COMMANDS[] = {
     {"MAP_INFO", cmd_map_info},         {"MINE_QUESTION", cmd_mine_question},
     {"MINE_ANSWER", cmd_mine_answer},   {"SHOP_BUY", cmd_shop_buy},
     {"INVENTORY", cmd_inventory},       {"RES_LIST", cmd_res_list},
-    {"MATCH_RESULT", cmd_match_result}, 
+    {"MATCH_RESULT", cmd_match_result},
 };
+
+/* C and D share the game mutex, inventory, and castle owner. */
+typedef struct {
+    PushList pushes;
+    CastleItem taken;
+    int team;
+} CastleGameRequest;
+
+static int castle_begin(void *context, CastleActor actor) {
+    (void)context;
+    return actor.team_id > 0;
+}
+
+static int castle_load(void *context, int match, int id, CastleState *out) {
+    (void)context; (void)match;
+    if (id < 1 || id > CASTLE_COUNT) return 0;
+    *out = castles[id];
+    return 1;
+}
+
+static int castle_save(void *context, int match, int id, const CastleState *value) {
+    (void)match;
+    CastleGameRequest *request = context;
+    if (castles[id].owner_team != value->owner_team) {
+        Push *p = new_push(&request->pushes, 0);
+        if (p) snprintf(p->line, LINE_CAP, "CASTLE_CAPTURED|%d|%d\n", id, value->owner_team);
+    }
+    castles[id] = *value;
+    if (value->revision > castle_revision) castle_revision = value->revision;
+    return 1;
+}
+
+static int castle_take(void *context, int match, int team, CastleItem item) {
+    (void)match;
+    CastleGameRequest *request = context;
+    if (teams[team].items[item] <= 0) return 0;
+    request->taken = item;
+    return 1;
+}
+
+static int castle_end(void *context, int commit) {
+    CastleGameRequest *request = context;
+    if (commit && request->taken) {
+        --teams[request->team].items[request->taken];
+        push_to_team(&request->pushes, request->team, "INVENTORY_UPDATE\n");
+    }
+    return 1;
+}
+
+static void castle_push(void *context, int defender, const char *line) {
+    CastleGameRequest *request = context;
+    push_to_team(&request->pushes, defender, line);
+}
+
+static int game_handle_castle(int user, const char *line, char reply[LINE_CAP], time_t now) {
+    if (strncmp(line, "CASTLE_", 7) != 0) return 0;
+    CastleGameRequest request = {0};
+    const CastleStore store = { &request, castle_begin, castle_load, castle_save,
+                               castle_take, castle_end, castle_push, NULL };
+    pthread_mutex_lock(&lock);
+    int active = state == RUNNING && now - start_time < g_match_seconds;
+    if (active && my_team(user)) request.team = roster_team_of(user);
+    int handled = castle_handle(&store, (CastleActor){request.team, 1}, line, reply);
+    if (handled && !active && !strcmp(reply, "ERR|FORBIDDEN\n"))
+        snprintf(reply, LINE_CAP, "ERR|MATCH_NOT_RUNNING\n");
+    pthread_mutex_unlock(&lock);
+    send_pushes(&request.pushes);
+    return handled;
+}
 
 int game_handle(int user, const char *line, char reply[LINE_CAP], time_t now) {
     size_t name_len = strcspn(line, "|");               /* tên lệnh dài bao nhiêu chữ */
@@ -406,5 +486,5 @@ int game_handle(int user, const char *line, char reply[LINE_CAP], time_t now) {
         send_pushes(&out);
         return 1;
     }
-    return 0;                                           /* không phải lệnh của C */
+    return game_handle_castle(user, line, reply, now);
 }

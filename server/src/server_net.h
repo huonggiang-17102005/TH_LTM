@@ -2,6 +2,7 @@
 #define SERVER_NET_H
 
 #include "line_io.h"
+#include <time.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -29,13 +30,14 @@ int server_create_listener(int port);
 
 /* Dang ky ham xu ly dong lenh va su kien ngat ket noi */
 void server_set_handlers(ServerLineHandler on_line, ServerDisconnectHandler on_disconnect);
+void server_set_tick(void (*tick)(time_t));
 
 /* Vong lap select() phuc vu da client dong thoi (tra ve khi goi server_stop) */
 int server_run(int listen_fd);
 void server_stop(void);
 
 /* Tien ich quan ly client & gui Push (dung cho team_set_send_fn) */
-int server_send_to_user(int user_id, const char *line);
+int server_send_to_user(int user_id, const char *line); /* 0 broadcasts to authenticated clients */
 ClientConn *server_find_client_by_user(int user_id);
 void server_close_socket(int fd);
 

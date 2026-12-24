@@ -5,6 +5,7 @@
 #include "logger.h"
 #include "team.h"
 #include "../db/db.h"
+#include "../game.h"
 #include "../../common/protocol_auth.h"
 
 #include <signal.h>
@@ -67,6 +68,14 @@ static void on_client_disconnect(ClientConn *client) {
     auth_on_disconnect(client);
 }
 
+static void send_game_push(int user, const char *line) {
+    const char *payload = strchr(line, '|');
+    char framed[PROTO_MAX_LINE];
+    snprintf(framed, sizeof framed, "PUSH_%.*s|0%s",
+             (int)strcspn(line, "|\r\n"), line, payload ? payload : "\n");
+    server_send_to_user(user, framed);
+}
+
 int main(int argc, char *argv[]) {
     int port = SERVER_DEFAULT_PORT;
     if (argc >= 2) {
@@ -100,6 +109,8 @@ int main(int argc, char *argv[]) {
     }
 
     team_set_send_fn(server_send_to_user);
+    game_init(send_game_push);
+    server_set_tick(game_tick);
     server_set_handlers(server_dispatch_line, on_client_disconnect);
 
     int listen_fd = server_create_listener(port);

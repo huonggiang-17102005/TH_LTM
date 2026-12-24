@@ -13,6 +13,7 @@ int roster_is_leader(int user);              /* 1 nếu là đội trưởng */
 int roster_team_exists(int team);
 const char *roster_team_name(int team);
 int roster_member_count(int team);
+int roster_team_members(int team, int *users, int capacity);
 int roster_add_member(int team, int user);   /* 1 nếu thêm được */
 
 #endif

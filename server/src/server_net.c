@@ -24,6 +24,11 @@ static ClientConn g_clients[SERVER_MAX_CLIENTS];
 static volatile int g_running = 0;
 static ServerLineHandler g_on_line = NULL;
 static ServerDisconnectHandler g_on_disconnect = NULL;
+static void (*g_tick)(time_t) = NULL;
+
+void server_set_tick(void (*tick)(time_t)) {
+    g_tick = tick;
+}
 
 int server_net_startup(void) {
 #ifdef _WIN32
@@ -107,6 +112,14 @@ ClientConn *server_find_client_by_user(int user_id) {
 }
 
 int server_send_to_user(int user_id, const char *line) {
+    if (!line) return -1;
+    if (!user_id) {
+        int result = 0;
+        for (int i = 0; i < SERVER_MAX_CLIENTS; ++i)
+            if (g_clients[i].fd >= 0 && g_clients[i].user_id > 0 &&
+                net_send_line(g_clients[i].fd, line) < 0) result = -1;
+        return result;
+    }
     ClientConn *c = server_find_client_by_user(user_id);
     if (!c || !line) return -1;
     return net_send_line(c->fd, line);
@@ -178,6 +191,7 @@ int server_run(int listen_fd) {
             LOG_ERROR(0, "SELECT_ERR", "Loi select() tren vong lap server");
             break;
         }
+        if (g_tick) g_tick(time(NULL));
         if (ready == 0) {
             continue;
         }

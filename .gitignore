@@ -20,3 +20,5 @@ test_team_stub
 test_team_sqlite
 quiz_server
 quiz_server_stub
+test_castle_sqlite
+test_game

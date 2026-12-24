@@ -24,6 +24,12 @@ int roster_find_user(const char *name) {
 
 const char *roster_user_name(int user) { return valid_user(user) ? user_name[user] : ""; }
 int roster_team_of(int user) { return valid_user(user) ? user_team[user] : 0; }
+int roster_team_members(int team, int *users, int capacity) {
+    int count = 0;
+    for (int user = 1; user <= MAX_USERS && count < capacity; ++user)
+        if (roster_team_of(user) == team) users[count++] = user;
+    return count;
+}
 int roster_team_exists(int team) { return team >= 1 && team <= MAX_TEAMS && team_leader[team]; }
 const char *roster_team_name(int team) { return roster_team_exists(team) ? team_name[team] : ""; }
 
@@ -156,7 +162,39 @@ int main(void) {
     assert(last_push_user == 0 && !strcmp(last_push, "MATCH_END\n"));
     expect(1, "SHOP_BUY|1|1", 20000, "ERR|MATCH_NOT_RUNNING\n");
     expect(1, "MATCH_RESULT", 20000, "OK|2|2395|0|0|0|1|0|0|7150|14200\n");
-    assert(game_handle(1, "CASTLE_INFO|1", reply, 0) == 0); /* lệnh của D: C không nhận */
+    expect(1, "CASTLE_INFO|1", 20000, "ERR|MATCH_NOT_RUNNING\n");
+
+    /* A new match uses C's shop stock and D's combat state under one lock. */
+    expect(1, "MATCH_START", 21000, "OK\n");
+    assert(game_handle(1, "CASTLE_QUESTION|1", reply, 21000));
+    unsigned revision;
+    char command[LINE_CAP];
+    assert(sscanf(reply, "OK|%u|", &revision) == 1);
+    snprintf(command, sizeof command, "CASTLE_CAPTURE|1|%u|2", revision);
+    assert(game_handle(1, command, reply, 21000) && !strncmp(reply, "OK|1|", 5));
+    assert(!strcmp(last_push, "CASTLE_CAPTURED|1|1\n"));
+    expect(1, "MINE_ANSWER|1|1|2", 21000, "OK\n");
+    expect(1, "MINE_ANSWER|1|2|3", 21000, "OK\n");
+    expect(4, "MINE_ANSWER|1|1|2", 21000, "OK\n");
+    expect(4, "MINE_ANSWER|1|3|1", 21000, "OK\n");
+    game_tick(22500);
+    expect(1, "SHOP_BUY|1|1", 22500, "OK\n");
+    expect(4, "SHOP_BUY|5|1", 22500, "OK\n");
+    assert(game_handle(1, "CASTLE_EQUIP|1|1", reply, 22500));
+    assert(sscanf(reply, "OK|1|%u|1|0|0|0", &revision) == 1);
+    expect(1, "INVENTORY", 22500, "OK|0|0|0|0|0|0|0\n");
+    expect(4, "CASTLE_QUESTION|1", 22500, "ERR|CASTLE_DEFENDED\n");
+    snprintf(command, sizeof command, "CASTLE_ATTACK|1|5|1|%u", revision);
+    expect(4, command, 22500, "OK|1\n");
+    assert(!strcmp(last_push, "CASTLE_ATTACKED|1|2|5|1|1\n"));
+    expect(4, "INVENTORY", 22500, "OK|0|0|0|0|0|0|0\n");
+    assert(game_handle(4, "CASTLE_QUESTION|1", reply, 22500));
+    assert(sscanf(reply, "OK|%u|", &revision) == 1);
+    snprintf(command, sizeof command, "CASTLE_CAPTURE|1|%u|3", revision);
+    assert(game_handle(4, command, reply, 22500) && !strncmp(reply, "OK|2|", 5));
+    expect(4, "MAP_INFO", 22500, "OK|12900|30|101|000|000|000|000|000|2|0|0\n");
+    game_tick(22530);
+    expect(1, "RES_LIST", 22530, "OK|1|250|0|715|1330|2|5|55|0|30\n");
 
     printf("TAT CA DEU DUNG\n");
     return 0;
