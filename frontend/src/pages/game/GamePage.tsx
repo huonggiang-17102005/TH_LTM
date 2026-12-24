@@ -9,6 +9,19 @@ import { ShopPanel } from "./ShopPanel"
 import { CastleLayer } from "./CastleLayer"
 import CastlePage from "./CastlePage"
 
+const WALL_NAMES: Record<number, string> = {
+  1: "Fence",
+  2: "Wood wall",
+  3: "Stone wall",
+  4: "Legend wall",
+}
+
+const WEAPON_NAMES: Record<number, string> = {
+  5: "Ballista",
+  6: "Catapult",
+  7: "Cannon",
+}
+
 type GamePageProps = {
   request: Request
   subscribe: Subscribe
@@ -36,6 +49,7 @@ export default function GamePage({ request, subscribe, onEnd, teamId, canStart, 
   const [mineId, setMineId] = useState<number | null>(null)
   const [castleId, setCastleId] = useState<number | null>(null)
   const [message, setMessage] = useState("")
+  const [attackNotice, setAttackNotice] = useState<{ castleId: number; text: string } | null>(null)
   const [starting, setStarting] = useState(false)
 
   const show = useCallback((s: Snapshot) => {
@@ -60,6 +74,19 @@ export default function GamePage({ request, subscribe, onEnd, teamId, canStart, 
         refresh()                              // chỉnh lại đồng hồ theo server
       }
       if (event === "MATCH_END") onEnd()
+      if (event === "MATCH_STARTED") setAttackNotice(null)
+      if (event === "CASTLE_ATTACKED") {
+        const [id, attacker, weapon, wall, destroyed] = parts
+        const targetId = Number(id)
+        const weaponName = WEAPON_NAMES[Number(weapon)] ?? "vũ khí"
+        const wallName = WALL_NAMES[Number(wall)] ?? "lớp phòng thủ"
+        setAttackNotice({
+          castleId: Number.isFinite(targetId) ? targetId : 0,
+          text: destroyed === "1"
+            ? `Cảnh báo: Đội #${attacker} dùng ${weaponName} đã phá ${wallName} tại Lâu đài #${id}!`
+            : `Cảnh báo: Đội #${attacker} dùng ${weaponName} tấn công ${wallName} tại Lâu đài #${id} (phòng thủ vẫn còn).`,
+        })
+      }
       if (event === "MATCH_STARTED" || event === "INVENTORY_UPDATE" ||
           event === "CASTLE_CAPTURED") refresh()
     })
@@ -104,6 +131,26 @@ export default function GamePage({ request, subscribe, onEnd, teamId, canStart, 
         <p>Còn {Math.floor(left / 60)} phút {left % 60} giây · Phát tài nguyên sau {nextPay} giây</p>
         {message && <p role="alert">{message}</p>}
       </RetroCard>
+
+      {attackNotice && (
+        <RetroCard>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p role="alert" className="font-bold text-red-800">{attackNotice.text}</p>
+            <div className="flex gap-2">
+              {attackNotice.castleId > 0 && (
+                <Button onClick={() => {
+                  const target = attackNotice.castleId
+                  setAttackNotice(null)
+                  setCastleId(target)
+                }}>
+                  Xem Lâu đài {attackNotice.castleId}
+                </Button>
+              )}
+              <Button onClick={() => setAttackNotice(null)}>Đóng</Button>
+            </div>
+          </div>
+        </RetroCard>
+      )}
 
       {snap && <div className="overflow-x-auto">
         <GameMap mined={snap.mined} onMineClick={setMineId}>
