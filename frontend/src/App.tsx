@@ -65,6 +65,17 @@ export default function App() {
     }
   }
 
+  async function handleLogout() {
+    try {
+      await wsClient.sendCommand("AUTH_LOGOUT")
+      setActiveTeam(null)
+      setUser(null)
+      setScreen("login")
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Đăng xuất thất bại")
+    }
+  }
+
   if (screen === "register") {
     return (
       <RegisterPage
@@ -82,10 +93,7 @@ export default function App() {
         onChangeAvatar={(avatarId) =>
           setUser((prev) => (prev ? { ...prev, avatarId } : prev))
         }
-        onLogout={() => {
-          setUser(null)
-          setScreen("login")
-        }}
+        onLogout={handleLogout}
       />
     )
   }
@@ -94,10 +102,7 @@ export default function App() {
     return (
       <LobbyPage
         user={user}
-        onLogout={() => {
-          setUser(null)
-          setScreen("login")
-        }}
+        onLogout={handleLogout}
         onEnterGame={(team) => {
           if (!team) return
           setActiveTeam(team)
