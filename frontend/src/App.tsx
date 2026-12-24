@@ -1,19 +1,38 @@
-import { useState } from "react"
+import { useCallback, useState } from "react"
 import LoginPage from "@/pages/login/LoginPage"
 import RegisterPage from "@/pages/login/RegisterPage"
+import MenuPage from "@/pages/menu/MenuPage"
 import LobbyPage, { type UserSession } from "@/pages/lobby/LobbyPage"
 import { RetroBackground } from "@/components/ui/RetroBackground"
-import { RetroCard } from "@/components/ui/RetroCard"
 import { Button } from "@/components/ui/button"
 import { wsClient } from "@/lib/wsClient"
 import { SPRITES, type SpriteId } from "@/sprites"
+import GamePage from "@/pages/game/GamePage"
+import ResultPage from "@/pages/result/ResultPage"
+import type { Request, Subscribe } from "@/pages/game/gameApi"
 
-type Screen = "login" | "register" | "lobby" | "game" | "result"
+type Screen = "login" | "register" | "menu" | "lobby" | "game" | "result"
+
+const gameRequest: Request = async (command) => {
+  const [cmd, ...args] = command.split("|")
+  try {
+    return ["OK", ...await wsClient.sendCommand(cmd, args)].join("|")
+  } catch (error) {
+    if (error instanceof Error && /^[A-Z][A-Z_]*$/.test(error.message)) return `ERR|${error.message}`
+    throw error
+  }
+}
+
+const gameSubscribe: Subscribe = (listen) => wsClient.onPush(({ cmd, data }) =>
+  listen([cmd.replace(/^PUSH_/, ""), ...data].join("|")),
+)
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>("login")
   const [user, setUser] = useState<UserSession | null>(null)
-  const [activeTeamName, setActiveTeamName] = useState<string>("")
+  const [activeTeam, setActiveTeam] = useState<{ id: number; leaderId: number } | null>(null)
+  const goToResult = useCallback(() => setScreen("result"), [])
+  const goToLobby = useCallback(() => setScreen("lobby"), [])
 
   async function handleLogin(username: string, password: string) {
     try {
@@ -27,7 +46,7 @@ export default function App() {
             ? (avatarId as SpriteId)
             : "creature_knight",
       })
-      setScreen("lobby")
+      setScreen("menu")
     } catch (err) {
       alert(err instanceof Error ? err.message : "Đăng nhập thất bại")
     }
@@ -55,6 +74,22 @@ export default function App() {
     )
   }
 
+  if (screen === "menu" && user) {
+    return (
+      <MenuPage
+        user={user}
+        onGoToLobby={() => setScreen("lobby")}
+        onChangeAvatar={(avatarId) =>
+          setUser((prev) => (prev ? { ...prev, avatarId } : prev))
+        }
+        onLogout={() => {
+          setUser(null)
+          setScreen("login")
+        }}
+      />
+    )
+  }
+
   if (screen === "lobby" && user) {
     return (
       <LobbyPage
@@ -64,32 +99,23 @@ export default function App() {
           setScreen("login")
         }}
         onEnterGame={(team) => {
-          setActiveTeamName(team?.name || "")
+          if (!team) return
+          setActiveTeam(team)
           setScreen("game")
         }}
       />
     )
   }
 
-  if (screen === "game" && user) {
+  if (screen === "game" && user && activeTeam) {
+    return <GamePage request={gameRequest} subscribe={gameSubscribe} onEnd={goToResult}
+      teamId={activeTeam.id} canStart={activeTeam.leaderId === user.id} onBack={goToLobby} />
+  }
+
+  if (screen === "result" && user) {
     return (
       <RetroBackground>
-        <RetroCard className="p-6 max-w-md w-full flex flex-col gap-4 text-center">
-          <h1 className="text-3xl font-bold text-primary retro">
-            MÀN HÌNH TRẬN ĐẤU
-          </h1>
-          <p className="text-lg text-foreground retro">
-            Đội <strong>{activeTeamName}</strong> đã sẵn sàng! (Phần bản đồ{" "}
-            <code>&lt;GameMap&gt;</code> &amp; chiến đấu do C và D gắn vào đây.)
-          </p>
-          <Button
-            type="button"
-            onClick={() => setScreen("lobby")}
-            className="h-auto bg-primary text-primary-foreground rounded-none border-[2.5px] border-foreground py-2 text-xl font-bold retro cursor-pointer"
-          >
-            QUAY LẠI PHÒNG CHỜ
-          </Button>
-        </RetroCard>
+        <div><ResultPage request={gameRequest} /><Button onClick={goToLobby}>Về sảnh đội</Button></div>
       </RetroBackground>
     )
   }

@@ -1,8 +1,17 @@
 # Phần D — Lâu đài và chiến đấu
 
-## Ghép vào dự án
+## Chạy phần D trong trận
 
-- **A:** Khi ghép nhánh dispatcher, thêm `server/db/castle_db.c` và `server/castle.c` vào target server SQLite. Sau bước xác thực và trước phần báo lệnh lạ, gọi `castle_db_handle(client->user_id, raw_line, reply, sizeof(reply), server_send_to_user)`. Nếu trả 1 thì gửi `reply` bằng `net_send_line` rồi kết thúc xử lý lệnh. Dùng bộ đệm trả lời ít nhất 576 byte để đủ chỗ cho mã request. Client Core truyền hàm gửi dòng và mã request vào `CastleClient`, gọi `client_castle_attack_event` khi nhận push.
+Chạy `quiz_server` hoặc `quiz_server_stub` ở thư mục gốc, gateway ở chế độ TCP và frontend ở chế độ dev. Tạo ít nhất hai đội, vào màn trận từ sảnh và dùng tài khoản đội trưởng để bắt đầu. Chọn một trong ba lâu đài trên bản đồ hoặc dùng nút bên dưới bản đồ.
+
+- Đấu trường dùng chung kho và khóa của C. `SHOP_BUY` thêm vật phẩm vào kho này, còn `CASTLE_EQUIP` và `CASTLE_ATTACK` tiêu thụ trực tiếp từ cùng kho.
+- Chủ lâu đài trên bản đồ, đội nhận vàng theo chu kỳ và chủ hiển thị trong màn chi tiết đều đọc cùng trạng thái. Bắt đầu trận mới xóa tường, chủ cũ và vô hiệu revision cũ.
+- Tài khoản và đội vẫn dùng DB của server. Dữ liệu trận đang chạy theo mô hình trong bộ nhớ của phần C. Adapter SQLite phần D có bài test riêng dành cho lúc nhóm chuyển toàn bộ trận và kho sang SQLite.
+- Chạy `make test_game` rồi `./test_game` để thử luồng mua, trang bị, tấn công và chiếm lại, sau đó xác nhận đội mới nhận vàng.
+
+## Adapter lưu trận vào SQLite
+
+- **Dispatcher:** Luồng đang chạy gọi `game_handle` sau khi xác thực. Nếu nhóm chuyển trận sang SQLite, đổi điểm gọi các lệnh lâu đài sang `castle_db_handle` trong cùng lần chuyển kho và trạng thái trận. Dùng bộ đệm trả lời ít nhất 576 byte. Client Core truyền hàm gửi dòng và mã request vào `CastleClient`, gọi `client_castle_attack_event` khi nhận push.
 - **DB:** Nạp lại `server/db/schema.sql` bằng luồng nạp schema hiện có. Bảng `castle_combat` bổ sung bộ đếm bốn loại tường và revision. Lâu đài chưa có hàng trong bảng mới sẽ đọc tường cũ từ `castles.defense_item`. Phần D ghi cả hai bảng và trừ `inventory` trong cùng transaction. Hai trường `defense_item` và `def_value` của bảng cũ phản ánh lớp mạnh nhất còn lại. Phần D là nơi cập nhật phòng thủ sau khi trận bắt đầu.
 - **C:** Bản đồ tạo lâu đài trong `castles`, gán đội vào trận qua `teams.match_id` và cập nhật trạng thái trận. Kho dùng `item_type = 'defense'` hoặc `'weapon'` cùng mã chữ bên dưới. Câu hỏi lấy từ `questions` với `category = 'castle'`, bốn lựa chọn trong `options_json`, `correct_index` từ 0 đến 3. Cần ít nhất hai câu để luân chuyển. Nội dung câu hỏi và lựa chọn cần vừa dòng phản hồi 512 byte trước khi gắn mã request và tránh các ký tự `|`, CR, LF. Nếu lâu đài có `current_question_id` rỗng thì lấy câu đầu. Timer của C đọc `castles.owner_team_id` để cộng vàng.
 - **React/Gateway:** `CastlePage` mặc định dùng `wsClient` và nhận push qua gateway hiện có. Bản đồ truyền `castleId`, `teamId` và tùy chọn `inventory`, `teamNames`, `onInventoryChanged`, `onBack`. Gateway chạy chế độ TCP để gửi các lệnh D đến server C.

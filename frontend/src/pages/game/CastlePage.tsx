@@ -26,6 +26,7 @@ const errors: Record<string, string> = {
   CASTLE_DEFENDED: "Hãy phá hết lớp phòng thủ trước khi chiếm lâu đài.",
   WRONG_ANSWER: "Đáp án chưa đúng. Bạn có thể thử lại.",
   QUESTION_UNAVAILABLE: "Lâu đài chưa có bộ câu hỏi.",
+  MATCH_NOT_RUNNING: "Trận đấu không diễn ra.",
   STORAGE: "Máy chủ chưa thể lưu thao tác. Hãy thử lại.",
 }
 
@@ -104,6 +105,10 @@ function CastleDetail({
 
   useEffect(() => subscribe((line) => {
     const [event, id, attacker, , wall, destroyed] = line.trimEnd().split("|")
+    if (event === "CASTLE_CAPTURED" && Number(id) === castleId) {
+      setRefresh((value) => value + 1)
+      return
+    }
     if (event !== "CASTLE_ATTACKED" || Number(id) !== castleId) return
     const wallName = walls.find((item) => item.id === Number(wall))?.name ?? "lớp phòng thủ"
     const attackerName = teamNames?.[Number(attacker)] ?? `Đội #${attacker}`
