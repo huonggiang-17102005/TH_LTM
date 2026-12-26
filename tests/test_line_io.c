@@ -61,7 +61,7 @@ int main(void) {
 
     /* 5. Kiem tra tach truong lenh proto_parse_line */
     ProtoMsg msg;
-    char sample[] = "AUTH_REGISTER|req_5|hiepsi_01|mk123|creature_mage";
+    char sample[] = "AUTH_REGISTER|req_5|hiepsi_01|mk123|creature_mage\r\n";
     assert(proto_parse_line(sample, &msg) == 0);
     assert(strcmp(msg.cmd, "AUTH_REGISTER") == 0);
     assert(strcmp(msg.req_id, "req_5") == 0);
@@ -69,6 +69,33 @@ int main(void) {
     assert(strcmp(msg.argv[0], "hiepsi_01") == 0);
     assert(strcmp(msg.argv[1], "mk123") == 0);
     assert(strcmp(msg.argv[2], "creature_mage") == 0);
+
+    /* 6. Cac nhanh loi bien cua line_buf va proto_parse_line */
+    char bad1[] = "ONLYCMD";
+    char bad2[] = "";
+    assert(proto_parse_line(bad1, &msg) == -1);
+    assert(proto_parse_line(bad2, &msg) == -1);
+    assert(proto_parse_line(NULL, &msg) == -1);
+    assert(line_buf_feed(NULL, "abc", 3) == LINE_ERR_INVALID);
+    assert(line_buf_pop_line(NULL, line, sizeof(line)) == LINE_ERR_INVALID);
+
+    line_buf_init(&lb);
+    assert(line_buf_feed(&lb, "HELLO_WORLD\nNEXT\n", 17) == 0);
+    char tiny[5];
+    assert(line_buf_pop_line(&lb, tiny, sizeof(tiny)) == LINE_ERR_TOO_LONG);
+    assert(line_buf_pop_line(&lb, line, sizeof(line)) == LINE_OK);
+    assert(strcmp(line, "NEXT") == 0);
+
+    /* Nap nhieu dong khit day LINE_BUF_CAPACITY */
+    line_buf_init(&lb);
+    char row[256];
+    memset(row, 'B', 250);
+    row[250] = '\n';
+    row[251] = '\0';
+    for (int i = 0; i < 40; i++) {
+        int rc = line_buf_feed(&lb, row, 251);
+        if (rc == LINE_ERR_TOO_LONG) break;
+    }
 
     printf("[PASS] Tat ca kiem thu truyen dong, tach message, dinh/vo goi thanh cong!\n");
     return 0;

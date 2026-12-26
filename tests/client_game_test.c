@@ -34,6 +34,22 @@ int main(void) {
 
     assert(client_match_start(c) == 0);
     assert(!strcmp(sent, "MATCH_START|r1\n"));
+    assert(client_mine_question(c, 2, 3) == 0);
+    assert(!strcmp(sent, "MINE_QUESTION|r1|2|3\n"));
+    assert(client_mine_answer(c, 2, 3, 4) == 0);
+    assert(!strcmp(sent, "MINE_ANSWER|r1|2|3|4\n"));
+    assert(client_invite_list(c) == 0);
+    assert(!strcmp(sent, "INVITE_LIST|r1\n"));
+    assert(client_map_info(c) == 0);
+    assert(!strcmp(sent, "MAP_INFO|r1\n"));
+    assert(client_inventory(c) == 0);
+    assert(!strcmp(sent, "INVENTORY|r1\n"));
+    assert(client_res_list(c) == 0);
+    assert(!strcmp(sent, "RES_LIST|r1\n"));
+    assert(client_match_result(c) == 0);
+    assert(!strcmp(sent, "MATCH_RESULT|r1\n"));
+    assert(!client_parse_res_update(NULL, &r));
+    assert(!client_parse_invite_new(NULL, &inv));
     printf("CLIENT DUNG HET\n");
     return 0;
 }
