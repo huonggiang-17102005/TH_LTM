@@ -8,6 +8,9 @@
 #include <string.h>
 
 #ifdef _WIN32
+#ifndef FD_SETSIZE
+#define FD_SETSIZE 256
+#endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
 typedef int socklen_t;

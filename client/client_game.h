@@ -5,6 +5,7 @@
 typedef struct {
     void *context;
     int (*send_line)(void *context, const char *line);
+    const char *request_id;
 } GameClient;
 
 int client_team_invite(GameClient c, const char *username);

@@ -15,6 +15,8 @@ static Fixture data = {.castle.owner_team = 1};
 static Fixture before;
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 static int fail_write;
+static int begin_mode;
+static int question_mode;
 static int pushes;
 static char pushed[CASTLE_LINE_CAP];
 static char reply[CASTLE_LINE_CAP];
@@ -22,6 +24,7 @@ static char reply[CASTLE_LINE_CAP];
 static int begin(void *context, CastleActor actor)
 {
     (void)context;
+    if (begin_mode < 0) return -1;
     if (actor.match_id != 1 || actor.team_id > 3) return 0;
     assert(pthread_mutex_lock(&mutex) == 0);
     before = data;
@@ -74,7 +77,23 @@ static void push(void *context, int team, const char *line)
     assert(pthread_mutex_unlock(&mutex) == 0);
 }
 
+static int custom_question(void *context, unsigned current_id, CastleQuestion *out)
+{
+    (void)context;
+    if (question_mode == 0) return 0;
+    if (question_mode < 0) return -1;
+    snprintf(out->prompt, sizeof out->prompt, "Custom Q%u?", current_id);
+    snprintf(out->options[0], sizeof out->options[0], "A");
+    snprintf(out->options[1], sizeof out->options[1], "B");
+    snprintf(out->options[2], sizeof out->options[2], "C");
+    snprintf(out->options[3], sizeof out->options[3], "D");
+    out->answer = 4;
+    out->next_id = current_id + 1;
+    return 1;
+}
+
 static const CastleStore store = {NULL, begin, load, save, take, end, push, NULL};
+static const CastleStore store_with_q = {NULL, begin, load, save, take, end, push, custom_question};
 
 static void expect(int team, const char *command, const char *expected)
 {
@@ -180,6 +199,30 @@ int main(void)
     assert(data.castle.revision == 9 && data.castle.question == 1);
     expect(1, CASTLE_CAPTURE "|1|9|2", "ERR|WRONG_ANSWER\n");
     expect(1, CASTLE_CAPTURE "|1|9|3", "OK|1|10|0|0|0|0\n");
+
+    /* Begin denied / storage failure + custom question callback + invalid client request_id */
+    expect(4, CASTLE_INFO "|1", "ERR|FORBIDDEN\n");
+    begin_mode = -1;
+    expect(1, CASTLE_INFO "|1", "ERR|STORAGE\n");
+    begin_mode = 0;
+
+    question_mode = 0;
+    assert(castle_handle(&store_with_q, (CastleActor){2, 1}, CASTLE_QUESTION "|1", reply));
+    assert(!strcmp(reply, "ERR|QUESTION_UNAVAILABLE\n"));
+    question_mode = -1;
+    assert(castle_handle(&store_with_q, (CastleActor){2, 1}, CASTLE_QUESTION "|1", reply));
+    assert(!strcmp(reply, "ERR|STORAGE\n"));
+    question_mode = 1;
+    assert(castle_handle(&store_with_q, (CastleActor){2, 1}, CASTLE_QUESTION "|1", reply));
+    assert(!strcmp(reply, "OK|10|Custom Q2?|A|B|C|D\n"));
+    assert(castle_handle(&store_with_q, (CastleActor){2, 1}, CASTLE_CAPTURE "|1|10|4", reply));
+    assert(!strcmp(reply, "OK|2|11|0|0|0|0\n"));
+    assert(data.castle.question == 3);
+
+    assert(client_castle_info((CastleClient){&owner, send_test_line, ""}, 1) == -1);
+    assert(client_castle_info((CastleClient){&owner, send_test_line, "bad|id"}, 1) == -1);
+    assert(client_castle_info((CastleClient){&owner, NULL, "r1"}, 1) == -1);
+
     puts("Castle combat tests passed.");
     return 0;
 }

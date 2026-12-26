@@ -16,9 +16,7 @@ export default function LoginPage({ onGoToRegister, onLogin }: LoginPageProps) {
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
-  const [errorMessage, setErrorMessage] = useState<string | null>(
-    "Tên đăng nhập hoặc mật khẩu không đúng."
-  )
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()

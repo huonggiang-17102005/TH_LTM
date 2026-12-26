@@ -24,6 +24,7 @@ int main(void) {
     const int port = 19110;
 
     assert(server_net_startup() == 0);
+    assert(client_net_startup() == 0);
     assert(db_init(NULL) == DB_OK);
     logger_init(NULL);
     team_set_send_fn(server_send_to_user);
@@ -66,10 +67,23 @@ int main(void) {
     assert(recv_line(fd, &rb, line, sizeof(line)) == 1);
     assert(strncmp(line, "ERR|r4|ERR_UNAUTHORIZED|", 24) == 0);
 
-    client_disconnect(fd);
+    /* 5. Kiem tra cac nhanh bien: buffer nho, CRLF, ket noi loi, server ngat ket noi */
+    assert(client_send_line(fd, "PING|r5\n") == 0);
+    char tiny[4];
+    assert(recv_line(fd, &rb, tiny, sizeof(tiny)) == -1);
+    assert(client_connect("not-an-ip", port) == -1);
+    assert(client_connect("127.0.0.1", 0) == -1);
+    assert(client_connect("127.0.0.1", 1) == -1);
+    assert(send_all(-1, "x", 1) == -1);
+    assert(recv_line(-1, &rb, line, sizeof(line)) == -1);
+
+    /* Dong server truoc khi doc -> recv_line tra 0 (server dong ket noi) */
     server_stop();
     pthread_join(tid, NULL);
+    assert(recv_line(fd, &rb, line, sizeof(line)) == 0);
 
+    client_disconnect(fd);
+    client_net_cleanup();
     server_close_socket(g_listen_fd);
     db_close();
     logger_close();
