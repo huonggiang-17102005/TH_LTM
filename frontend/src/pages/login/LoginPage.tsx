@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { Eye, EyeOff } from "lucide-react"
 import { RetroBackground } from "@/components/ui/RetroBackground"
 import { RetroCard } from "@/components/ui/RetroCard"
 import { ErrorAlert } from "@/components/ui/ErrorAlert"
@@ -14,6 +15,7 @@ interface LoginPageProps {
 export default function LoginPage({ onGoToRegister, onLogin }: LoginPageProps) {
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
+  const [showPassword, setShowPassword] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   function handleSubmit(e: React.FormEvent) {
@@ -91,16 +93,26 @@ export default function LoginPage({ onGoToRegister, onLogin }: LoginPageProps) {
             >
               Mật khẩu
             </label>
-            <Input
-              id="password"
-              type="password"
-              placeholder="........"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full h-auto bg-white border-[2.5px] border-foreground rounded-none px-3 py-1.5 text-lg retro text-foreground placeholder:text-muted-foreground shadow-none focus-visible:ring-0 focus-visible:border-primary"
-              autoComplete="current-password"
-              required
-            />
+            <div className="relative">
+              <Input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                placeholder="........"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full h-auto bg-white border-[2.5px] border-foreground rounded-none pl-3 pr-10 py-1.5 text-lg retro text-foreground placeholder:text-muted-foreground shadow-none focus-visible:ring-0 focus-visible:border-primary"
+                autoComplete="current-password"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-foreground/75 hover:text-primary cursor-pointer"
+              >
+                {showPassword ? <Eye className="size-5" /> : <EyeOff className="size-5" />}
+              </button>
+            </div>
           </div>
 
           {/* Hộp thông báo lỗi */}
