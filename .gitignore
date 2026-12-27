@@ -3,6 +3,8 @@
 *.o
 *.exe
 *.db
+*.db-shm
+*.db-wal
 *.log
 node_modules/
 ui/dist/
