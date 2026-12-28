@@ -31,7 +31,7 @@ export const SPRITES = {
   ic_crown: { src: "/assets/icons/crown.svg", size: 16 },
   ic_shop: { src: "/assets/icons/shop.png", size: 16 },
   ic_log: { src: "/assets/icons/log.png", size: 16 },
-  ic_trophy: { src: "/assets/icons/trophy.png", size: 16 },
+  ic_trophy: { src: "/assets/icons/trophy.svg", size: 16 },
   ic_alert: { src: "/assets/icons/alert.png", size: 16 },
 } as const
 
