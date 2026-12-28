@@ -15,6 +15,15 @@ interface ResponseEvent {
 
 type PushListener = (event: PushEvent) => void
 
+/** Lỗi server trả về: giữ cả mã lỗi (code) để giao diện dịch sang tiếng Việt */
+export class ServerError extends Error {
+  readonly code: string
+  constructor(code: string, message: string) {
+    super(message)
+    this.code = code
+  }
+}
+
 class WsClient {
   private ws: WebSocket | null = null
   private connectPromise: Promise<void> | null = null
@@ -27,9 +36,10 @@ class WsClient {
   private url: string
 
   constructor() {
+    // Mặc định nối tới gateway trên cùng máy đã mở trang (chơi qua LAN không cần .env)
     this.url =
       (import.meta as unknown as { env?: Record<string, string> }).env
-        ?.VITE_WS_URL || "ws://localhost:8080"
+        ?.VITE_WS_URL || `ws://${window.location.hostname || "localhost"}:8080`
   }
 
   connect(): Promise<void> {
@@ -60,6 +70,10 @@ class WsClient {
           p.reject(new Error("Mất kết nối tới Gateway"))
         }
         this.pending.clear()
+        // Mất kết nối = mất phiên đăng nhập phía server: báo cho giao diện như một push
+        for (const fn of this.listeners) {
+          fn({ type: "push", cmd: "PUSH_DISCONNECTED", data: [] })
+        }
       }
 
       socket.onmessage = (ev) => {
@@ -72,7 +86,7 @@ class WsClient {
               if (msg.ok) {
                 p.resolve(msg.data || [])
               } else {
-                p.reject(new Error(msg.message || msg.code || "Lỗi server"))
+                p.reject(new ServerError(msg.code || "ERR_UNKNOWN", msg.message || msg.code || "Lỗi server"))
               }
             }
           } else if (msg.type === "push") {

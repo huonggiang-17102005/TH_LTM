@@ -1,134 +1,149 @@
-import { useCallback, useState } from "react"
-import LoginPage from "@/pages/login/LoginPage"
-import RegisterPage from "@/pages/login/RegisterPage"
-import MenuPage from "@/pages/menu/MenuPage"
-import LobbyPage, { type UserSession } from "@/pages/lobby/LobbyPage"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { RulesDialog } from "@/components/RulesDialog"
+import { Toasts, type Toast } from "@/components/Toasts"
+import { TopBar } from "@/components/TopBar"
 import { RetroBackground } from "@/components/ui/RetroBackground"
-import { Button } from "@/components/ui/button"
-import { wsClient } from "@/lib/wsClient"
-import { SPRITES, type SpriteId } from "@/sprites"
-import GamePage from "@/pages/game/GamePage"
+import { call, errorText, onPush } from "@/lib/api"
+import { loadMatchStatus } from "@/lib/teams"
+import type { UserSession } from "@/lib/types"
+import AuthPage from "@/pages/auth/AuthPage"
+import HomePage from "@/pages/home/HomePage"
+import MatchPage from "@/pages/match/MatchPage"
 import ResultPage from "@/pages/result/ResultPage"
-import type { Request, Subscribe } from "@/pages/game/gameApi"
+import TeamBrowserPage from "@/pages/team/TeamBrowserPage"
+import TeamRoomPage from "@/pages/team/TeamRoomPage"
+import { useTeam } from "@/pages/team/useTeam"
+import { toAvatar } from "@/sprites"
 
-type Screen = "login" | "register" | "menu" | "lobby" | "game" | "result"
-
-const gameRequest: Request = async (command) => {
-  const [cmd, ...args] = command.split("|")
-  try {
-    return ["OK", ...await wsClient.sendCommand(cmd, args)].join("|")
-  } catch (error) {
-    if (error instanceof Error && /^[A-Z][A-Z_]*$/.test(error.message)) return `ERR|${error.message}`
-    throw error
-  }
-}
-
-const gameSubscribe: Subscribe = (listen) => wsClient.onPush(({ cmd, data }) =>
-  listen([cmd.replace(/^PUSH_/, ""), ...data].join("|")),
-)
+type Screen = "auth" | "home" | "team" | "match" | "result"
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>("login")
+  const [screen, setScreen] = useState<Screen>("auth")
   const [user, setUser] = useState<UserSession | null>(null)
-  const [activeTeam, setActiveTeam] = useState<{ id: number; leaderId: number } | null>(null)
-  const goToResult = useCallback(() => setScreen("result"), [])
-  const goToLobby = useCallback(() => setScreen("lobby"), [])
+  const [authNotice, setAuthNotice] = useState<string | null>(null)
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const toastId = useRef(0)
+  const screenRef = useRef(screen)
+  useEffect(() => { screenRef.current = screen }, [screen])
 
-  async function handleLogin(username: string, password: string) {
+  const closeToast = useCallback((id: number) => setToasts((l) => l.filter((t) => t.id !== id)), [])
+  const notify = useCallback((text: string, tone: Toast["tone"] = "info", action?: Toast["action"]) => {
+    const id = ++toastId.current
+    setToasts((l) => [...l.slice(-3), { id, text, tone, action }])
+    setTimeout(() => closeToast(id), action ? 8000 : 4000)
+  }, [closeToast])
+  const notice = useCallback((text: string) => notify(text, "info"), [notify])
+  const showError = useCallback((text: string) => notify(text, "error"), [notify])
+
+  const team = useTeam(user?.id ?? null, screen === "home" || screen === "team", notice)
+  const isLeader = !!team.myTeam && team.myTeam.leaderId === user?.id
+
+  const resetToAuth = useCallback((message: string | null) => {
+    setUser(null)
+    setScreen("auth")
+    setAuthNotice(message)
+  }, [])
+
+  // Push dùng ở mọi màn: bắt đầu / kết thúc trận, bị đăng xuất, mất kết nối
+  useEffect(() => {
+    if (!user) return
+    return onPush((name) => {
+      if (name === "MATCH_STARTED") {
+        void loadMatchStatus().then((s) => {
+          if (s.kind === "playing") {
+            notify("⚔ Trận bắt đầu!", "success")
+            setScreen("match")
+          } else notify("⚔ Một trận đã bắt đầu", "info")
+        }).catch(() => undefined)
+      }
+      if (name === "MATCH_END") {
+        if (screenRef.current === "match") setScreen("result")
+        else notify("🏆 Trận đã kết thúc", "info", { label: "Xem", run: () => setScreen("result") })
+      }
+      if (name === "FORCE_LOGOUT") resetToAuth("Tài khoản vừa đăng nhập ở nơi khác.")
+      if (name === "DISCONNECTED") resetToAuth("Mất kết nối với máy chủ. Hãy đăng nhập lại.")
+    })
+  }, [user, notify, resetToAuth])
+
+  async function handleLogin(username: string, password: string): Promise<string | null> {
     try {
-      const res = await wsClient.sendCommand("AUTH_LOGIN", [username, password])
-      const [id, uname, avatarId] = res
-      setUser({
-        id: Number(id),
-        username: uname || username,
-        avatarId:
-          avatarId && avatarId in SPRITES
-            ? (avatarId as SpriteId)
-            : "creature_knight",
-      })
-      setScreen("menu")
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Đăng nhập thất bại")
+      const [id, uname, avatar] = await call("AUTH_LOGIN", username, password)
+      setUser({ id: Number(id), username: uname || username, avatarId: toAvatar(avatar) })
+      setAuthNotice(null)
+      const status = await loadMatchStatus().catch(() => null)
+      setScreen(status?.kind === "playing" ? "match" : "home")
+      return null
+    } catch (e) {
+      return errorText(e)
     }
   }
 
-  async function handleRegister(username: string, password: string) {
+  async function handleRegister(username: string, password: string, avatar: string): Promise<string | null> {
     try {
-      await wsClient.sendCommand("AUTH_REGISTER", [
-        username,
-        password,
-        "creature_knight",
-      ])
-      setScreen("login")
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Đăng ký thất bại")
+      await call("AUTH_REGISTER", username, password, avatar)
+      return null
+    } catch (e) {
+      return errorText(e)
     }
   }
 
   async function handleLogout() {
     try {
-      await wsClient.sendCommand("AUTH_LOGOUT")
-      setActiveTeam(null)
-      setUser(null)
-      setScreen("login")
-    } catch (err) {
-      alert(err instanceof Error ? err.message : "Đăng xuất thất bại")
+      await call("AUTH_LOGOUT")
+    } catch {
+      // mất kết nối thì coi như đã đăng xuất
     }
+    resetToAuth(null)
   }
 
-  if (screen === "register") {
-    return (
-      <RegisterPage
-        onGoToLogin={() => setScreen("login")}
-        onRegister={handleRegister}
-      />
+  const goTeam = () => {
+    setScreen("team")
+    void team.reload()
+  }
+
+  let page: React.ReactNode
+  if (!user || screen === "auth") {
+    page = <AuthPage key={authNotice ?? ""} notice={authNotice} onLogin={handleLogin} onRegister={handleRegister} />
+  } else if (screen === "home") {
+    page = (
+      <HomePage user={user} myTeam={team.myTeam} status={team.status} onRules={() => setRulesOpen(true)} onLogout={() => void handleLogout()}
+        onChangeAvatar={(avatarId) => setUser((u) => (u ? { ...u, avatarId } : u))}
+        onPlay={() => (team.status.kind === "playing" && team.myTeam ? setScreen("match") : goTeam())} />
     )
-  }
-
-  if (screen === "menu" && user) {
-    return (
-      <MenuPage
-        user={user}
-        onGoToLobby={() => setScreen("lobby")}
-        onChangeAvatar={(avatarId) =>
-          setUser((prev) => (prev ? { ...prev, avatarId } : prev))
-        }
-        onLogout={handleLogout}
-      />
+  } else if (screen === "match" && team.myTeam) {
+    page = (
+      <MatchPage myTeam={team.myTeam} teams={team.teams} notify={notify} onRules={() => setRulesOpen(true)}
+        onExit={goTeam} onEnded={() => setScreen("result")} />
     )
-  }
-
-  if (screen === "lobby" && user) {
-    return (
-      <LobbyPage
-        user={user}
-        onLogout={handleLogout}
-        onEnterGame={(team) => {
-          if (!team) return
-          setActiveTeam(team)
-          setScreen("game")
-        }}
-      />
-    )
-  }
-
-  if (screen === "game" && user && activeTeam) {
-    return <GamePage request={gameRequest} subscribe={gameSubscribe} onEnd={goToResult}
-      teamId={activeTeam.id} canStart={activeTeam.leaderId === user.id} onBack={goToLobby} />
-  }
-
-  if (screen === "result" && user) {
-    return (
-      <RetroBackground>
-        <div><ResultPage request={gameRequest} /><Button onClick={goToLobby}>Về sảnh đội</Button></div>
+  } else if (screen === "result") {
+    page = <ResultPage teams={team.teams} myTeamId={team.myTeam?.id ?? null} onBack={goTeam} />
+  } else {
+    // "team", hoặc "match" khi chưa tải xong đội
+    page = (
+      <RetroBackground className="justify-start gap-5 pt-6">
+        <div className="flex w-full max-w-4xl flex-col gap-5">
+          <TopBar user={user} team={team.myTeam} isLeader={isLeader} onBack={() => setScreen("home")}
+            onRules={() => setRulesOpen(true)} onLogout={() => void handleLogout()} />
+          {!team.loaded
+            ? <p className="text-2xl text-foreground retro">Đang tải…</p>
+            : team.myTeam
+              ? <TeamRoomPage user={user} team={team.myTeam} members={team.members} requests={team.requests} teams={team.teams}
+                  status={team.status} onChanged={() => void team.reload()} onNotice={notice} onError={showError}
+                  onEnterMatch={() => setScreen("match")} onShowResult={() => setScreen("result")} />
+              : <TeamBrowserPage teams={team.teams} invites={team.invites} status={team.status}
+                  onChanged={() => void team.reload()} onNotice={notice} onError={showError} />}
+          {team.error && <p role="alert" className="text-lg text-[#8c2f23] retro">{team.error}</p>}
+        </div>
       </RetroBackground>
     )
   }
 
   return (
-    <LoginPage
-      onGoToRegister={() => setScreen("register")}
-      onLogin={handleLogin}
-    />
+    <>
+      {page}
+      <RulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      <Toasts items={toasts} onClose={closeToast} />
+    </>
   )
 }
