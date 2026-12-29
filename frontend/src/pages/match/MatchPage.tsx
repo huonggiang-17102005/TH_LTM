@@ -79,6 +79,7 @@ export default function MatchPage({ myTeam, teams, onExit, onEnded, onRules, not
         void reload()
       }
       if (name === "INVENTORY_UPDATE") void reload()
+      if (name === "MATCH_TIME") void reload()            // nút demo "Còn 2 phút": lấy lại đồng hồ
       if (name === "CASTLE_ATTACKED") {
         const [id, attacker, weapon, wall, destroyed] = data
         const w = WALLS.find((x) => x.id === Number(wall))?.name ?? "tường"

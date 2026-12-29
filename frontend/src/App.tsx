@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
+import { DemoPanel } from "@/components/DemoPanel"
 import { RulesDialog } from "@/components/RulesDialog"
 import { Toasts, type Toast } from "@/components/Toasts"
 import { TopBar } from "@/components/TopBar"
@@ -57,6 +58,7 @@ export default function App() {
           } else notify("⚔ Một trận đã bắt đầu", "info")
         }).catch(() => undefined)
       }
+      if (name === "MATCH_TIME") notify("⏱ Trận chỉ còn 2 phút!", "alert")
       if (name === "MATCH_END") {
         if (screenRef.current === "match") setScreen("result")
         else notify("🏆 Trận đã kết thúc", "info", { label: "Xem", run: () => setScreen("result") })
@@ -144,6 +146,8 @@ export default function App() {
       {page}
       <RulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} />
       <Toasts items={toasts} onClose={closeToast} />
+      <DemoPanel screen={user ? screen : "auth"} loggedIn={!!user} hasTeam={!!team.myTeam}
+        status={team.status} notify={notify} />
     </>
   )
 }
