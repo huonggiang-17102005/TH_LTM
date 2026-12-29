@@ -24,3 +24,4 @@ quiz_server
 quiz_server_stub
 test_castle_sqlite
 test_game
+test_game_demo

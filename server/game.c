@@ -61,6 +61,13 @@ static void push_to_team(PushList *out, int team, const char *line) {
     }
 }
 
+/* Chốt trận: từ giờ không ai khai thác, mua hay đánh được nữa. Báo cho tất cả */
+static void end_match(PushList *out) {
+    state = ENDED;
+    Push *p = new_push(out, 0);
+    if (p) snprintf(p->line, LINE_CAP, "MATCH_END\n");
+}
+
 /* Đội của người này, nếu đội đang chơi. Không thì NULL */
 static TeamState *my_team(int user) {
     int id = roster_team_of(user);
@@ -215,11 +222,7 @@ void game_tick(time_t now) {
                 push_to_team(&out, t, line);
             }
         }
-        if (ended) {
-            state = ENDED;
-            Push *p = new_push(&out, 0);
-            if (p) snprintf(p->line, LINE_CAP, "MATCH_END\n");
-        }
+        if (ended) end_match(&out);
     }
     pthread_mutex_unlock(&lock);
 
@@ -385,6 +388,76 @@ static const char *cmd_invite_list(int user, const char *args, char *reply, Push
     return NULL;
 }
 
+/* ===== Lệnh demo (chỉ có trên nhánh demo) ===== */
+
+/* Kết thúc trận ngay. Ai đã đăng nhập cũng gọi được, kể cả đang ở lobby (không cần có đội) */
+static const char *cmd_demo_end_match(int user, const char *args, char *reply, PushList *out, time_t now) {
+    (void)reply; (void)now;
+    if (*args) return "BAD_ARGS";
+    if (user <= 0) return "FORBIDDEN";
+    if (state != RUNNING) return "MATCH_NOT_RUNNING";
+    end_match(out);
+    return NULL;
+}
+
+/* Rút trận đang chạy xuống còn DEMO_SHORT_SECONDS giây. Không đổi độ dài trận (vẫn 4 tiếng):
+   chỉ lùi mốc bắt đầu cho phần còn lại bằng 2 phút. Ai đã đăng nhập cũng gọi được (cả ở lobby) */
+enum { DEMO_SHORT_SECONDS = 2 * 60 };
+
+static const char *cmd_demo_shorten(int user, const char *args, char *reply, PushList *out, time_t now) {
+    (void)reply;
+    if (*args) return "BAD_ARGS";
+    if (user <= 0) return "FORBIDDEN";
+    if (state != RUNNING) return "MATCH_NOT_RUNNING";
+    if (g_match_seconds - (now - start_time) <= DEMO_SHORT_SECONDS) return "ALREADY_SHORT";
+
+    start_time = now + DEMO_SHORT_SECONDS - g_match_seconds;
+    ticks_paid = (int)(now - start_time) / g_tick_seconds;  /* khoảng bị bỏ qua: KHÔNG phát bù */
+
+    Push *p = new_push(out, 0);                          /* mọi người tải lại đồng hồ */
+    if (p) snprintf(p->line, LINE_CAP, "MATCH_TIME|%d\n", DEMO_SHORT_SECONDS);
+    return NULL;
+}
+
+/* Gói cộng mặc định, đủ mua cùng lúc Cannon (sắt 1800, đá 2500, gỗ 500) và Legend Wall
+   (sắt 1000, đá 2000, gỗ 1000). Không cộng vàng: mua đồ không cần vàng, còn vàng là tiêu chí
+   xếp hạng đầu tiên. Thứ tự: vàng, sắt, đá, gỗ */
+static const Res DEMO_PACK = {0, 3000, 5000, 3000};
+enum { DEMO_RES_MAX = 100000 };
+
+/* DEMO_ADD_RES            -> cộng DEMO_PACK
+   DEMO_ADD_RES|v|s|đ|g    -> cộng đúng số này (mỗi số 0..100000)
+   Trả OK|vàng|sắt|đá|gỗ là số vừa cộng. Chỉ dùng được khi đội mình đang chơi */
+static const char *cmd_demo_add_res(int user, const char *args, char *reply, PushList *out, time_t now) {
+    (void)now;
+    Res add = DEMO_PACK;
+    if (*args) {
+        long gold, iron, stone, wood;
+        char extra;
+        if (sscanf(args, "%7ld|%7ld|%7ld|%7ld%c", &gold, &iron, &stone, &wood, &extra) != 4)
+            return "BAD_ARGS";
+        if (gold < 0 || iron < 0 || stone < 0 || wood < 0) return "BAD_ARGS";
+        if (gold > DEMO_RES_MAX || iron > DEMO_RES_MAX || stone > DEMO_RES_MAX || wood > DEMO_RES_MAX)
+            return "BAD_ARGS";
+        add = (Res){gold, iron, stone, wood};
+    }
+    if (state != RUNNING) return "MATCH_NOT_RUNNING";
+    TeamState *t = my_team(user);
+    if (!t) return "FORBIDDEN";
+
+    t->res.gold  += add.gold;
+    t->res.iron  += add.iron;
+    t->res.stone += add.stone;
+    t->res.wood  += add.wood;
+
+    char line[LINE_CAP];
+    int team = roster_team_of(user);
+    res_update_line(team, line);
+    push_to_team(out, team, line);                      /* cả đội thấy số mới */
+    snprintf(reply, LINE_CAP, "OK|%ld|%ld|%ld|%ld\n", add.gold, add.iron, add.stone, add.wood);
+    return NULL;
+}
+
 typedef const char *(*CommandFn)(int user, const char *args, char *reply, PushList *out, time_t now);
 
 static const struct { const char *name; CommandFn fn; } COMMANDS[] = {
@@ -394,6 +467,8 @@ static const struct { const char *name; CommandFn fn; } COMMANDS[] = {
     {"MINE_ANSWER", cmd_mine_answer},   {"SHOP_BUY", cmd_shop_buy},
     {"INVENTORY", cmd_inventory},       {"RES_LIST", cmd_res_list},
     {"MATCH_RESULT", cmd_match_result},
+    {"DEMO_END_MATCH", cmd_demo_end_match}, {"DEMO_ADD_RES", cmd_demo_add_res},
+    {"DEMO_SHORTEN", cmd_demo_shorten},
 };
 
 /* C and D share the game mutex, inventory, and castle owner. */

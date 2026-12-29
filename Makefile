@@ -56,5 +56,8 @@ test_castle_sqlite: server/db/db.c server/db/castle_db.c server/castle.c tests/c
 test_game: server/game.c server/castle.c tests/game_test.c
 	$(CC) $(CFLAGS) -o $@ $^
 
+test_game_demo: server/game.c server/castle.c tests/game_demo_test.c
+	$(CC) $(CFLAGS) -o $@ $^
+
 clean:
-	rm -f quiz_server quiz_server_stub test_line_io test_logger test_server_multi test_auth_register test_auth_session test_access_control test_client_net test_client_auth test_team_stub test_team_sqlite test_castle_sqlite test_game *.o *.exe *.log
+	rm -f quiz_server quiz_server_stub test_game_demo test_line_io test_logger test_server_multi test_auth_register test_auth_session test_access_control test_client_net test_client_auth test_team_stub test_team_sqlite test_castle_sqlite test_game *.o *.exe *.log
