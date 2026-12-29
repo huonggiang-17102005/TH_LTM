@@ -10,17 +10,17 @@ export const SPRITES = {
   creature_orc: { src: "/assets/creatures/orc.svg", size: 16 },
   creature_cat: { src: "/assets/creatures/cat.svg", size: 16 },
 
-  // ===== C: bản đồ, tài nguyên (Kenney Tiny Town / Dungeon, CC0; stone, iron tự vẽ) =====
-  res_gold: { src: "/assets/resources/gold.png", size: 16 },
+  // ===== C: bản đồ, tài nguyên (Kenney Tiny Town / Dungeon, CC0; gold, stone, iron tự vẽ) =====
+  res_gold: { src: "/assets/resources/gold.svg", size: 16 },
   res_iron: { src: "/assets/resources/iron.svg", size: 16 },
   res_stone: { src: "/assets/resources/stone.svg", size: 16 },
   res_wood: { src: "/assets/resources/wood.png", size: 16 },
   ic_mine: { src: "/assets/icons/mine.png", size: 16 },
   ic_grass: { src: "/assets/icons/grass.png", size: 16 },
 
-  // ===== D: lâu đài, vật phẩm, icon trận đấu (catapult, crown tự vẽ) =====
-  it_fence: { src: "/assets/items/fence.png", size: 16 },
-  it_wood_wall: { src: "/assets/items/wood_wall.png", size: 16 },
+  // ===== D: lâu đài, vật phẩm, icon trận đấu (catapult, crown, fence, wood_wall, log, alert tự vẽ) =====
+  it_fence: { src: "/assets/items/fence.svg", size: 16 },
+  it_wood_wall: { src: "/assets/items/wood_wall.svg", size: 16 },
   it_stone_wall: { src: "/assets/items/stone_wall.png", size: 16 },
   it_legend_wall: { src: "/assets/items/legend_wall.png", size: 16 },
   it_ballista: { src: "/assets/items/ballista.png", size: 16 },
@@ -30,9 +30,9 @@ export const SPRITES = {
   ic_atk: { src: "/assets/icons/atk.png", size: 16 },
   ic_crown: { src: "/assets/icons/crown.svg", size: 16 },
   ic_shop: { src: "/assets/icons/shop.png", size: 16 },
-  ic_log: { src: "/assets/icons/log.png", size: 16 },
+  ic_log: { src: "/assets/icons/log.svg", size: 16 },
   ic_trophy: { src: "/assets/icons/trophy.svg", size: 16 },
-  ic_alert: { src: "/assets/icons/alert.png", size: 16 },
+  ic_alert: { src: "/assets/icons/alert.svg", size: 16 },
 } as const
 
 export type SpriteId = keyof typeof SPRITES
