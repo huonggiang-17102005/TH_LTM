@@ -100,6 +100,11 @@ void server_dispatch_line(ClientConn *client, const char *raw_line) {
     snprintf(command, sizeof command, "%s%s", msg.cmd, args ? args : "");
     if (game_handle(client->user_id, command, game_reply, time(NULL))) {
         log_castle_command(client->user_id, msg.cmd, args, game_reply);
+        if (!strncmp(msg.cmd, "DEMO_", 5)) {          /* lệnh demo: ghi log để biết trận bị can thiệp */
+            LOG_INFO(client->user_id, msg.cmd, "Lenh demo (args=%s) -> %.*s",
+                     (args && args[0] == '|') ? args + 1 : "",
+                     (int)strcspn(game_reply, "\r\n"), game_reply);
+        }
         const char *payload = strchr(game_reply, '|');
         if (!strncmp(game_reply, "ERR|", 4)) {
             const char *code = game_reply + 4;
