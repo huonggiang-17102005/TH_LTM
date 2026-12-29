@@ -377,6 +377,11 @@ wss.on("connection", (ws) => {
 
   tcp.on("data", (chunk) => {
     buffer += chunk.toString("utf8");
+    if (buffer.length > 65536) {
+      console.error("[Gateway] TCP line buffer overflow, closing connection");
+      tcp.destroy();
+      return;
+    }
     let nlIdx;
     while ((nlIdx = buffer.indexOf("\n")) !== -1) {
       const line = buffer.slice(0, nlIdx).replace(/\r$/, "");

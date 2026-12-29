@@ -334,7 +334,7 @@ static const char *cmd_match_result(int user, const char *args, char *reply, Pus
     (void)out; (void)now;
     if (*args) return "BAD_ARGS";
     if (state != ENDED) return "MATCH_NOT_ENDED";
-    if (!roster_team_of(user)) return "FORBIDDEN";
+    if (!my_team(user)) return "FORBIDDEN";
     write_ranking(reply);
     return NULL;
 }
@@ -380,6 +380,8 @@ static const char *cmd_invite_reply(int user, const char *args, char *reply, Pus
     if (inv->status != PENDING) return "INVITE_NOT_FOUND";
 
     if (accept) {                                       /* kiểm tra LẠI ngay lúc này */
+        if (state == RUNNING) return "MATCH_RUNNING";
+        if (!roster_team_exists(inv->team)) return "INVITE_NOT_FOUND";
         if (roster_team_of(user)) return "ALREADY_IN_TEAM";
         if (roster_member_count(inv->team) >= TEAM_SIZE_MAX) return "TEAM_FULL";
         if (!roster_add_member(inv->team, user)) return "STORAGE";

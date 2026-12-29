@@ -193,10 +193,27 @@ int auth_validate_password(const char *password) {
     return 1;
 }
 
+static int auth_validate_avatar_id(const char *avatar_id) {
+    if (!avatar_id) return 0;
+    size_t len = strlen(avatar_id);
+    if (len == 0 || len > 63) return 0;
+    for (size_t i = 0; i < len; i++) {
+        char ch = avatar_id[i];
+        if (ch == '|' || ch == ':' || ch == '\r' || ch == '\n') return 0;
+    }
+    return 1;
+}
+
 int auth_handle_register(ClientConn *client, const ProtoMsg *msg, char *out_reply, int out_sz) {
-    (void)client;
     if (!msg || !out_reply || out_sz <= 0) return 0;
     if (strcmp(msg->cmd, CMD_AUTH_REGISTER) != 0) return 0;
+
+    if (client && client->user_id > 0) {
+        snprintf(out_reply, out_sz,
+                 "ERR|%s|%s|Phien da dang nhap, vui long dang xuat truoc khi dang ky\n",
+                 msg->req_id, ERR_FORBIDDEN);
+        return 1;
+    }
 
     if (msg->argc < 2) {
         snprintf(out_reply, out_sz, "ERR|%s|%s|Thieu ten dang nhap hoac mat khau\n",
@@ -220,6 +237,13 @@ int auth_handle_register(ClientConn *client, const ProtoMsg *msg, char *out_repl
     if (!auth_validate_password(password)) {
         snprintf(out_reply, out_sz,
                  "ERR|%s|%s|Mat khau phai dai 3-64 ky tu hop le\n",
+                 msg->req_id, ERR_BAD_ARGS);
+        return 1;
+    }
+
+    if (!auth_validate_avatar_id(avatar_id)) {
+        snprintf(out_reply, out_sz,
+                 "ERR|%s|%s|Avatar khong hop le\n",
                  msg->req_id, ERR_BAD_ARGS);
         return 1;
     }

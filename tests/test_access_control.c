@@ -257,6 +257,38 @@ int main(void) {
     assert(net_send_line(c2, cmd_buf) == 0);
     assert(recv_reply_skip_push(c2, &lb2, line, sizeof(line)) == 0 && strncmp(line, "ERR|r37|NO_WALL|", 16) == 0);
 
+    /* 7. Kiem thu Broken Access Control (IDOR, phan quyen ngang/doc, protocol injection) */
+    /* 7a. Goi truc tiep team_handle_command khi user_id == 0 phai bi chan (defense-in-depth) */
+    char direct_reply[256];
+    assert(team_handle_command(0, "TEAM_LIST|t0\n", direct_reply, sizeof(direct_reply)) == 1);
+    assert(strncmp(direct_reply, "ERR|t0|ERR_UNAUTHORIZED|", 24) == 0);
+
+    /* 7b. Phien da dang nhap khong duoc goi AUTH_REGISTER */
+    assert(net_send_line(c, "AUTH_REGISTER|r38|newuser99|123456|creature_slime") == 0);
+    assert(recv_reply_skip_push(c, &lb, line, sizeof(line)) == 0 &&
+           strncmp(line, "ERR|r38|ERR_FORBIDDEN|", 22) == 0);
+
+    /* 7c. Chan ky tu ':' trong ten doi/avatar de tranh protocol injection */
+    assert(net_send_line(c, "TEAM_CREATE|r39|Bad:Name|creature_knight") == 0);
+    assert(recv_reply_skip_push(c, &lb, line, sizeof(line)) == 0 &&
+           strncmp(line, "ERR|r39|ERR_BAD_ARGS|", 21) == 0);
+
+    /* 7d. Thanh vien thuong (c3) khong duoc xem yeu cau, xoa doi hoac kick doi truong */
+    assert(net_send_line(c3, "TEAM_REQUESTS|r40|1") == 0);
+    assert(recv_reply_skip_push(c3, &lb3, line, sizeof(line)) == 0 &&
+           strncmp(line, "ERR|r40|ERR_FORBIDDEN|", 22) == 0);
+    assert(net_send_line(c3, "TEAM_DELETE|r41|1") == 0);
+    assert(recv_reply_skip_push(c3, &lb3, line, sizeof(line)) == 0 &&
+           strncmp(line, "ERR|r41|ERR_FORBIDDEN|", 22) == 0);
+    assert(net_send_line(c3, "TEAM_KICK|r42|1|1") == 0);
+    assert(recv_reply_skip_push(c3, &lb3, line, sizeof(line)) == 0 &&
+           strncmp(line, "ERR|r42|ERR_FORBIDDEN|", 22) == 0);
+
+    /* 7e. Doi khac (c2 - doi 2) khong duoc trang bi cho lau dai cua doi 1 */
+    assert(net_send_line(c2, "CASTLE_EQUIP|r43|1|1") == 0);
+    assert(recv_reply_skip_push(c2, &lb2, line, sizeof(line)) == 0 &&
+           strncmp(line, "ERR|r43|FORBIDDEN|", 18) == 0);
+
     server_close_socket(c4);
     server_close_socket(c3);
     server_close_socket(c2);

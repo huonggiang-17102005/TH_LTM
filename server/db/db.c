@@ -179,8 +179,23 @@ int db_team_create(const char *name, int leader_id, const char *avatar_id, int *
         return DB_ERR;
     }
 
-    const char *sql_team = "INSERT INTO teams(name, leader_id, avatar_id) VALUES(?, ?, ?);";
     sqlite3_stmt *stmt = NULL;
+    const char *sql_user = "SELECT 1 FROM users WHERE id = ?;";
+    if (sqlite3_prepare_v2(g_db, sql_user, -1, &stmt, NULL) != SQLITE_OK) {
+        exec_sql_locked("ROLLBACK;");
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR;
+    }
+    sqlite3_bind_int(stmt, 1, leader_id);
+    int user_rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (user_rc != SQLITE_ROW) {
+        exec_sql_locked("ROLLBACK;");
+        pthread_mutex_unlock(&g_db_mutex);
+        return (user_rc == SQLITE_DONE) ? DB_ERR_NOT_FOUND : DB_ERR;
+    }
+
+    const char *sql_team = "INSERT INTO teams(name, leader_id, avatar_id) VALUES(?, ?, ?);";
     if (sqlite3_prepare_v2(g_db, sql_team, -1, &stmt, NULL) != SQLITE_OK) {
         exec_sql_locked("ROLLBACK;");
         pthread_mutex_unlock(&g_db_mutex);
@@ -222,15 +237,34 @@ int db_team_create(const char *name, int leader_id, const char *avatar_id, int *
 
 int db_team_delete(int team_id, int requester_id) {
     pthread_mutex_lock(&g_db_mutex);
-    const char *sql = "DELETE FROM teams WHERE id = ? AND leader_id = ?;";
+    const char *sql_chk = "SELECT leader_id FROM teams WHERE id = ?;";
     sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(g_db, sql_chk, -1, &stmt, NULL) != SQLITE_OK) {
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR;
+    }
+    sqlite3_bind_int(stmt, 1, team_id);
+    int rc = sqlite3_step(stmt);
+    if (rc != SQLITE_ROW) {
+        sqlite3_finalize(stmt);
+        pthread_mutex_unlock(&g_db_mutex);
+        return (rc == SQLITE_DONE) ? DB_ERR_NOT_FOUND : DB_ERR;
+    }
+    int leader_id = sqlite3_column_int(stmt, 0);
+    sqlite3_finalize(stmt);
+    if (leader_id != requester_id) {
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR_FORBIDDEN;
+    }
+
+    const char *sql = "DELETE FROM teams WHERE id = ? AND leader_id = ?;";
     if (sqlite3_prepare_v2(g_db, sql, -1, &stmt, NULL) != SQLITE_OK) {
         pthread_mutex_unlock(&g_db_mutex);
         return DB_ERR;
     }
     sqlite3_bind_int(stmt, 1, team_id);
     sqlite3_bind_int(stmt, 2, requester_id);
-    int rc = sqlite3_step(stmt);
+    rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
     int changes = sqlite3_changes(g_db);
     pthread_mutex_unlock(&g_db_mutex);
@@ -329,13 +363,26 @@ int db_team_list(DbTeam *out_teams, int max_count, int *out_count) {
 int db_team_list_members(int team_id, DbTeamMember *out_members, int max_count, int *out_count) {
     if (!out_members || !out_count || max_count <= 0) return DB_ERR;
     pthread_mutex_lock(&g_db_mutex);
+    const char *sql_chk = "SELECT 1 FROM teams WHERE id = ?;";
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(g_db, sql_chk, -1, &stmt, NULL) != SQLITE_OK) {
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR;
+    }
+    sqlite3_bind_int(stmt, 1, team_id);
+    int chk_rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (chk_rc != SQLITE_ROW) {
+        pthread_mutex_unlock(&g_db_mutex);
+        return (chk_rc == SQLITE_DONE) ? DB_ERR_NOT_FOUND : DB_ERR;
+    }
+
     const char *sql =
         "SELECT tm.team_id, u.id, u.username, u.avatar_id, (t.leader_id = u.id), tm.joined_at "
         "FROM team_members tm "
         "JOIN users u ON u.id = tm.user_id "
         "JOIN teams t ON t.id = tm.team_id "
         "WHERE tm.team_id = ? ORDER BY tm.joined_at ASC LIMIT ?;";
-    sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(g_db, sql, -1, &stmt, NULL) != SQLITE_OK) {
         pthread_mutex_unlock(&g_db_mutex);
         return DB_ERR;
@@ -361,53 +408,114 @@ int db_team_list_members(int team_id, DbTeamMember *out_members, int max_count, 
 
 int db_team_leave(int team_id, int user_id) {
     pthread_mutex_lock(&g_db_mutex);
-    const char *sql =
-        "DELETE FROM team_members WHERE team_id = ? AND user_id = ? "
-        "AND NOT EXISTS (SELECT 1 FROM teams WHERE id = ? AND leader_id = ?);";
+    const char *sql_chk = "SELECT leader_id FROM teams WHERE id = ?;";
     sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(g_db, sql_chk, -1, &stmt, NULL) != SQLITE_OK) {
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR;
+    }
+    sqlite3_bind_int(stmt, 1, team_id);
+    int rc = sqlite3_step(stmt);
+    if (rc != SQLITE_ROW) {
+        sqlite3_finalize(stmt);
+        pthread_mutex_unlock(&g_db_mutex);
+        return (rc == SQLITE_DONE) ? DB_ERR_NOT_FOUND : DB_ERR;
+    }
+    int leader_id = sqlite3_column_int(stmt, 0);
+    sqlite3_finalize(stmt);
+    if (leader_id == user_id) {
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR_FORBIDDEN;
+    }
+
+    const char *sql = "DELETE FROM team_members WHERE team_id = ? AND user_id = ?;";
     if (sqlite3_prepare_v2(g_db, sql, -1, &stmt, NULL) != SQLITE_OK) {
         pthread_mutex_unlock(&g_db_mutex);
         return DB_ERR;
     }
     sqlite3_bind_int(stmt, 1, team_id);
     sqlite3_bind_int(stmt, 2, user_id);
-    sqlite3_bind_int(stmt, 3, team_id);
-    sqlite3_bind_int(stmt, 4, user_id);
-    int rc = sqlite3_step(stmt);
+    rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
     int changes = sqlite3_changes(g_db);
     pthread_mutex_unlock(&g_db_mutex);
     if (rc != SQLITE_DONE) return DB_ERR;
-    return changes > 0 ? DB_OK : DB_ERR_FORBIDDEN;
+    return changes > 0 ? DB_OK : DB_ERR_NOT_FOUND;
 }
 
 int db_team_kick_member(int team_id, int leader_id, int target_user_id) {
     if (leader_id == target_user_id) return DB_ERR_FORBIDDEN;
     pthread_mutex_lock(&g_db_mutex);
-    const char *sql =
-        "DELETE FROM team_members WHERE team_id = ? AND user_id = ? "
-        "AND EXISTS (SELECT 1 FROM teams WHERE id = ? AND leader_id = ?);";
+    const char *sql_chk = "SELECT leader_id FROM teams WHERE id = ?;";
     sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(g_db, sql_chk, -1, &stmt, NULL) != SQLITE_OK) {
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR;
+    }
+    sqlite3_bind_int(stmt, 1, team_id);
+    int rc = sqlite3_step(stmt);
+    if (rc != SQLITE_ROW) {
+        sqlite3_finalize(stmt);
+        pthread_mutex_unlock(&g_db_mutex);
+        return (rc == SQLITE_DONE) ? DB_ERR_NOT_FOUND : DB_ERR;
+    }
+    int actual_leader = sqlite3_column_int(stmt, 0);
+    sqlite3_finalize(stmt);
+    if (actual_leader != leader_id) {
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR_FORBIDDEN;
+    }
+
+    const char *sql = "DELETE FROM team_members WHERE team_id = ? AND user_id = ?;";
     if (sqlite3_prepare_v2(g_db, sql, -1, &stmt, NULL) != SQLITE_OK) {
         pthread_mutex_unlock(&g_db_mutex);
         return DB_ERR;
     }
     sqlite3_bind_int(stmt, 1, team_id);
     sqlite3_bind_int(stmt, 2, target_user_id);
-    sqlite3_bind_int(stmt, 3, team_id);
-    sqlite3_bind_int(stmt, 4, leader_id);
-    int rc = sqlite3_step(stmt);
+    rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
     int changes = sqlite3_changes(g_db);
     pthread_mutex_unlock(&g_db_mutex);
     if (rc != SQLITE_DONE) return DB_ERR;
-    return changes > 0 ? DB_OK : DB_ERR_FORBIDDEN;
+    return changes > 0 ? DB_OK : DB_ERR_NOT_FOUND;
 }
 
 int db_join_request_create(int team_id, int user_id, int *out_req_id) {
     pthread_mutex_lock(&g_db_mutex);
-    const char *sql_chk = "SELECT COUNT(*) FROM team_members WHERE team_id = ?;";
     sqlite3_stmt *stmt = NULL;
+
+    const char *sql_team = "SELECT 1 FROM teams WHERE id = ?;";
+    if (sqlite3_prepare_v2(g_db, sql_team, -1, &stmt, NULL) != SQLITE_OK) {
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR;
+    }
+    sqlite3_bind_int(stmt, 1, team_id);
+    int team_rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (team_rc != SQLITE_ROW) {
+        pthread_mutex_unlock(&g_db_mutex);
+        return (team_rc == SQLITE_DONE) ? DB_ERR_NOT_FOUND : DB_ERR;
+    }
+
+    const char *sql_in_team = "SELECT 1 FROM team_members WHERE user_id = ?;";
+    if (sqlite3_prepare_v2(g_db, sql_in_team, -1, &stmt, NULL) != SQLITE_OK) {
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR;
+    }
+    sqlite3_bind_int(stmt, 1, user_id);
+    int mem_rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (mem_rc == SQLITE_ROW) {
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR_EXISTS;
+    }
+    if (mem_rc != SQLITE_DONE) {
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR;
+    }
+
+    const char *sql_chk = "SELECT COUNT(*) FROM team_members WHERE team_id = ?;";
     if (sqlite3_prepare_v2(g_db, sql_chk, -1, &stmt, NULL) != SQLITE_OK) {
         pthread_mutex_unlock(&g_db_mutex);
         return DB_ERR;
@@ -543,7 +651,11 @@ int db_join_request_approve(int req_id, int leader_id) {
     }
 
     const char *sql_cnt = "SELECT COUNT(*) FROM team_members WHERE team_id = ?;";
-    sqlite3_prepare_v2(g_db, sql_cnt, -1, &stmt, NULL);
+    if (sqlite3_prepare_v2(g_db, sql_cnt, -1, &stmt, NULL) != SQLITE_OK) {
+        exec_sql_locked("ROLLBACK;");
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR;
+    }
     sqlite3_bind_int(stmt, 1, team_id);
     int cnt = 0;
     if (sqlite3_step(stmt) == SQLITE_ROW) cnt = sqlite3_column_int(stmt, 0);
@@ -555,7 +667,11 @@ int db_join_request_approve(int req_id, int leader_id) {
     }
 
     const char *sql_ins = "INSERT INTO team_members(team_id, user_id) VALUES(?, ?);";
-    sqlite3_prepare_v2(g_db, sql_ins, -1, &stmt, NULL);
+    if (sqlite3_prepare_v2(g_db, sql_ins, -1, &stmt, NULL) != SQLITE_OK) {
+        exec_sql_locked("ROLLBACK;");
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR;
+    }
     sqlite3_bind_int(stmt, 1, team_id);
     sqlite3_bind_int(stmt, 2, user_id);
     int rc = sqlite3_step(stmt);
@@ -567,10 +683,19 @@ int db_join_request_approve(int req_id, int leader_id) {
     }
 
     const char *sql_upd = "UPDATE team_join_requests SET status = 'approved' WHERE id = ?;";
-    sqlite3_prepare_v2(g_db, sql_upd, -1, &stmt, NULL);
+    if (sqlite3_prepare_v2(g_db, sql_upd, -1, &stmt, NULL) != SQLITE_OK) {
+        exec_sql_locked("ROLLBACK;");
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR;
+    }
     sqlite3_bind_int(stmt, 1, req_id);
-    sqlite3_step(stmt);
+    rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        exec_sql_locked("ROLLBACK;");
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR;
+    }
 
     exec_sql_locked("COMMIT;");
     pthread_mutex_unlock(&g_db_mutex);
@@ -600,10 +725,23 @@ int db_join_request_reject(int req_id, int leader_id) {
 
 int db_team_update_resources(int team_id, int d_wood, int d_stone, int d_iron, int d_gold) {
     pthread_mutex_lock(&g_db_mutex);
+    sqlite3_stmt *stmt = NULL;
+    const char *sql_chk = "SELECT 1 FROM teams WHERE id = ?;";
+    if (sqlite3_prepare_v2(g_db, sql_chk, -1, &stmt, NULL) != SQLITE_OK) {
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR;
+    }
+    sqlite3_bind_int(stmt, 1, team_id);
+    int chk_rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    if (chk_rc != SQLITE_ROW) {
+        pthread_mutex_unlock(&g_db_mutex);
+        return (chk_rc == SQLITE_DONE) ? DB_ERR_NOT_FOUND : DB_ERR;
+    }
+
     const char *sql =
         "UPDATE teams SET wood = wood + ?, stone = stone + ?, iron = iron + ?, gold = gold + ? "
         "WHERE id = ? AND wood + ? >= 0 AND stone + ? >= 0 AND iron + ? >= 0 AND gold + ? >= 0;";
-    sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(g_db, sql, -1, &stmt, NULL) != SQLITE_OK) {
         pthread_mutex_unlock(&g_db_mutex);
         return DB_ERR;

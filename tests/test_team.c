@@ -26,6 +26,7 @@ int main(void) {
     assert(db_init(NULL) == DB_OK);
     assert(db_begin() == DB_OK);
     assert(db_commit() == DB_OK);
+    assert(db_begin() == DB_OK);
     assert(db_rollback() == DB_OK);
     team_set_send_fn(mock_send_push);
 
