@@ -1,31 +1,42 @@
 import { useState } from "react"
-import { Check, X } from "lucide-react"
+import { Check, Hourglass, X } from "lucide-react"
 import { RetroButton } from "@/components/RetroButton"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/8bit/dialog"
 import { Sprite } from "@/components/ui/Sprite"
-import { call, errorCode, errorText } from "@/lib/api"
-import { MINE_TYPES, RES } from "@/lib/gameData"
+import { call, cooldownSeconds, errorText } from "@/lib/api"
+import { MINE_TYPES, RES, formatTime } from "@/lib/gameData"
 import { cn } from "@/lib/utils"
 
 type Question = { type: number; prompt: string; options: string[] }
 
 /** Hộp thoại Bãi: chọn loại → câu hỏi → trả lời. Loại đã mở: mờ + ✓ */
-export function MineDialog({ mineId, mined, onClose, onSolved }: {
+export function MineDialog({ mineId, mined, answerCooldown, onAnswerCooldown, onClose, onSolved }: {
   mineId: number | null
   mined: boolean[]
+  answerCooldown: number
+  onAnswerCooldown: (seconds: number) => void
   onClose: () => void
   onSolved: (mineId: number, type: number) => void
 }) {
   return (
     <Dialog open={mineId !== null} onOpenChange={(o) => !o && onClose()}>
       <DialogContent font="retro" className="p-6 sm:max-w-lg">
-        {mineId !== null && <MineBody key={mineId} mineId={mineId} mined={mined} onSolved={onSolved} />}
+        {mineId !== null && (
+          <MineBody key={mineId} mineId={mineId} mined={mined}
+            answerCooldown={answerCooldown} onAnswerCooldown={onAnswerCooldown} onSolved={onSolved} />
+        )}
       </DialogContent>
     </Dialog>
   )
 }
 
-function MineBody({ mineId, mined, onSolved }: { mineId: number; mined: boolean[]; onSolved: (mineId: number, type: number) => void }) {
+function MineBody({ mineId, mined, answerCooldown, onAnswerCooldown, onSolved }: {
+  mineId: number
+  mined: boolean[]
+  answerCooldown: number
+  onAnswerCooldown: (seconds: number) => void
+  onSolved: (mineId: number, type: number) => void
+}) {
   const [question, setQuestion] = useState<Question | null>(null)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -52,7 +63,9 @@ function MineBody({ mineId, mined, onSolved }: { mineId: number; mined: boolean[
       setResult({ ok: true, text: `+${t.income} ${RES[t.key].name}/lượt` })
       onSolved(mineId, q.type)
     } catch (e) {
-      setResult({ ok: false, text: errorCode(e) === "WRONG_ANSWER" ? "Sai, thử lại" : errorText(e) })
+      const cd = cooldownSeconds(e)
+      if (cd !== null) onAnswerCooldown(cd)
+      setResult({ ok: false, text: errorText(e) })
     } finally {
       setBusy(false)
     }
@@ -63,6 +76,12 @@ function MineBody({ mineId, mined, onSolved }: { mineId: number; mined: boolean[
       <DialogHeader>
         <DialogTitle className="flex items-center justify-center gap-2 text-3xl font-bold text-primary"><Sprite id="ic_mine" scale={2} /> {mineId}</DialogTitle>
       </DialogHeader>
+      {answerCooldown > 0 && (
+        <p role="status" className="flex items-center gap-2 border-[2px] border-[#8c2f23] bg-[#ffe3e0] px-3 py-2 text-base font-bold text-[#8c2f23] retro">
+          <Hourglass className="size-4 shrink-0" />
+          Đợi {formatTime(answerCooldown)} mới được trả lời câu hỏi khác
+        </p>
+      )}
       <div className="grid grid-cols-3 gap-2">
         {MINE_TYPES.map((t, i) => (
           <button key={t.id} type="button" disabled={mined[i] || busy} onClick={() => void open(t.id)} title={RES[t.key].name}
@@ -80,7 +99,7 @@ function MineBody({ mineId, mined, onSolved }: { mineId: number; mined: boolean[
           <p className="text-xl font-bold text-foreground retro">❓ {question.prompt}</p>
           <div className="grid grid-cols-2 gap-2">
             {question.options.map((o, i) => (
-              <RetroButton key={i} variant="secondary" disabled={busy} onClick={() => void answer(question, i + 1)} className="justify-start text-left">
+              <RetroButton key={i} variant="secondary" disabled={busy || answerCooldown > 0} onClick={() => void answer(question, i + 1)} className="justify-start text-left">
                 {o}
               </RetroButton>
             ))}

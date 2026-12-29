@@ -240,9 +240,15 @@ int main(void) {
     assert(net_send_line(c, cmd_buf) == 0);
     assert(recv_reply_skip_push(c, &lb, line, sizeof(line)) == 0 && strncmp(line, "ERR|r34|WRONG_ANSWER|", 21) == 0);
 
-    snprintf(cmd_buf, sizeof(cmd_buf), "CASTLE_CAPTURE|r35|1|%u|2", rev);
+    /* Sau khi tra loi sai, cung nguoi choi phai doi 1 phut (bi chan ANSWER_COOLDOWN) */
+    snprintf(cmd_buf, sizeof(cmd_buf), "CASTLE_CAPTURE|r34b|1|%u|2", rev);
     assert(net_send_line(c, cmd_buf) == 0);
-    assert(recv_reply_skip_push(c, &lb, line, sizeof(line)) == 0 && strncmp(line, "OK|r35|1|", 9) == 0);
+    assert(recv_reply_skip_push(c, &lb, line, sizeof(line)) == 0 && strncmp(line, "ERR|r34b|ANSWER_COOLDOWN|", 25) == 0);
+
+    /* Dong doi khac (c3 thuoc cung doi 1) van co the chiem lau dai */
+    snprintf(cmd_buf, sizeof(cmd_buf), "CASTLE_CAPTURE|r35|1|%u|2", rev);
+    assert(net_send_line(c3, cmd_buf) == 0);
+    assert(recv_reply_skip_push(c3, &lb3, line, sizeof(line)) == 0 && strncmp(line, "OK|r35|1|", 9) == 0);
 
     assert(net_send_line(c, "CASTLE_EQUIP|r36|1|1") == 0);
     assert(recv_reply_skip_push(c, &lb, line, sizeof(line)) == 0 && strncmp(line, "ERR|r36|ITEM_UNAVAILABLE|", 25) == 0);

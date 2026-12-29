@@ -130,9 +130,11 @@ int main(void) {
     expect(1, "MINE_QUESTION|1|1", 0, "OK|2 + 3 x 4 bằng mấy?|20|14|24|9\n");
     expect(1, "MINE_QUESTION|7|1", 0, "ERR|BAD_ARGS\n");
     expect(1, "MINE_ANSWER|1|1|1", 0, "ERR|WRONG_ANSWER\n");
-    expect(1, "MINE_ANSWER|1|1|2", 0, "OK\n");           /* gỗ bãi 1 */
+    expect(1, "MINE_ANSWER|1|1|2", 0, "ERR|ANSWER_COOLDOWN|60\n");   /* trả lời sai bị khóa 1 phút */
+    expect(1, "MINE_ANSWER|1|2|3", 15, "ERR|ANSWER_COOLDOWN|45\n");  /* không được trả lời câu khác trong 1 phút */
+    expect(2, "MINE_ANSWER|1|1|2", 0, "OK\n");           /* đồng đội khác vẫn trả lời được gỗ bãi 1 */
     expect(2, "MINE_ANSWER|1|1|2", 0, "ERR|ALREADY_MINED\n"); /* cùng đội, không nhân đôi */
-    expect(1, "MINE_ANSWER|1|2|3", 0, "OK\n");           /* đá bãi 1 */
+    expect(2, "MINE_ANSWER|1|2|3", 0, "OK\n");           /* đá bãi 1 */
     expect(1, "MAP_INFO", 10, "OK|14390|20|110|000|000|000|000|000|0|0|0\n");
 
     /* --- Đồng hồ --- */
@@ -170,13 +172,18 @@ int main(void) {
     unsigned revision;
     char command[LINE_CAP];
     assert(sscanf(reply, "OK|%u|", &revision) == 1);
+    /* Trả lời sai câu hỏi chiếm lâu đài -> đợi 1 phút mới trả lời được câu khác (cả bãi lẫn lâu đài) */
+    snprintf(command, sizeof command, "CASTLE_CAPTURE|1|%u|1", revision);
+    expect(1, command, 21000, "ERR|WRONG_ANSWER\n");
+    expect(1, "MINE_ANSWER|1|1|2", 21020, "ERR|ANSWER_COOLDOWN|40\n");
     snprintf(command, sizeof command, "CASTLE_CAPTURE|1|%u|2", revision);
-    assert(game_handle(1, command, reply, 21000) && !strncmp(reply, "OK|1|", 5));
+    expect(1, command, 21059, "ERR|ANSWER_COOLDOWN|1\n");
+    assert(game_handle(1, command, reply, 21060) && !strncmp(reply, "OK|1|", 5));
     assert(!strcmp(last_push, "CASTLE_CAPTURED|1|1\n"));
-    expect(1, "MINE_ANSWER|1|1|2", 21000, "OK\n");
-    expect(1, "MINE_ANSWER|1|2|3", 21000, "OK\n");
-    expect(4, "MINE_ANSWER|1|1|2", 21000, "OK\n");
-    expect(4, "MINE_ANSWER|1|3|1", 21000, "OK\n");
+    expect(1, "MINE_ANSWER|1|1|2", 21060, "OK\n");
+    expect(1, "MINE_ANSWER|1|2|3", 21060, "OK\n");
+    expect(4, "MINE_ANSWER|1|1|2", 21060, "OK\n");
+    expect(4, "MINE_ANSWER|1|3|1", 21060, "OK\n");
     game_tick(22500);
     expect(1, "SHOP_BUY|1|1", 22500, "OK\n");
     expect(4, "SHOP_BUY|5|1", 22500, "OK\n");

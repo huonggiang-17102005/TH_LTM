@@ -6,12 +6,13 @@ import { RANK_ORDER, formatTime, type Resources } from "@/lib/gameData"
 import type { TeamInfo } from "@/lib/types"
 
 /** Thanh trên cùng của trận: đội · tài nguyên (+/lượt) · giờ còn lại · giây tới lượt phát */
-export function MatchHud({ team, res, income, left, nextPay, onRules, onExit }: {
+export function MatchHud({ team, res, income, left, nextPay, answerCooldown, onRules, onExit }: {
   team: TeamInfo | null
   res: Resources
   income: Resources
   left: number
   nextPay: number
+  answerCooldown: number
   onRules: () => void
   onExit: () => void
 }) {
@@ -36,6 +37,11 @@ export function MatchHud({ team, res, income, left, nextPay, onRules, onExit }: 
       <span className="flex items-center gap-1 text-lg text-muted-foreground" title="Giây tới lượt phát tài nguyên">
         <Hourglass className="size-4" /> {nextPay}s
       </span>
+      {answerCooldown > 0 && (
+        <span className="flex items-center gap-1 border-[2px] border-[#8c2f23] bg-[#ffe3e0] px-2 py-0.5 text-base font-bold text-[#8c2f23]" title="Thời gian chờ sau khi trả lời sai">
+          <Hourglass className="size-4" /> Chờ trả lời: {formatTime(answerCooldown)}
+        </span>
+      )}
       <span className="ml-auto flex items-center gap-2">
         <RetroButton variant="ghost" size="icon" onClick={onRules} title="Luật chơi" aria-label="Luật chơi"><Info className="size-5" /></RetroButton>
         <RetroButton variant="dangerOutline" size="icon" onClick={onExit} title="Về phòng đội" aria-label="Về phòng đội"><LogOut className="size-5" /></RetroButton>

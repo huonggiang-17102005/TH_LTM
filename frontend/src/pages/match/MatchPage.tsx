@@ -34,6 +34,7 @@ export default function MatchPage({ myTeam, teams, onExit, onEnded, onRules, not
   const [res, setRes] = useState<Resources>(EMPTY_RES)
   const [left, setLeft] = useState(0)
   const [nextPay, setNextPay] = useState(0)
+  const [answerCooldown, setAnswerCooldown] = useState(0)
   const [mineId, setMineId] = useState<number | null>(null)
   const [castleId, setCastleId] = useState<number | null>(null)
   const [panelOpen, setPanelOpen] = useState(initialPanelOpen)
@@ -102,6 +103,7 @@ export default function MatchPage({ myTeam, teams, onExit, onEnded, onRules, not
     const timer = setInterval(() => {
       setLeft((s) => Math.max(0, s - 1))
       setNextPay((s) => (s <= 1 ? TICK_SECONDS : s - 1))
+      setAnswerCooldown((s) => Math.max(0, s - 1))
     }, 1000)
     return () => clearInterval(timer)
   }, [])
@@ -142,7 +144,7 @@ export default function MatchPage({ myTeam, teams, onExit, onEnded, onRules, not
   return (
     <RetroBackground className="h-dvh justify-start gap-4 overflow-hidden p-4">
       <div className="w-full max-w-[1600px]">
-        <MatchHud team={myTeam} res={res} income={income} left={left} nextPay={nextPay} onRules={onRules} onExit={onExit} />
+        <MatchHud team={myTeam} res={res} income={income} left={left} nextPay={nextPay} answerCooldown={answerCooldown} onRules={onRules} onExit={onExit} />
       </div>
       <div className="flex min-h-0 w-full max-w-[1600px] flex-1 gap-4">
         <div className="min-h-0 min-w-0 flex-1 overflow-auto">
@@ -157,12 +159,15 @@ export default function MatchPage({ myTeam, teams, onExit, onEnded, onRules, not
         </div>
       </div>
 
-      <MineDialog mineId={mineId} mined={mineId && snap ? snap.mined[mineId - 1] : []} onClose={() => setMineId(null)}
+      <MineDialog mineId={mineId} mined={mineId && snap ? snap.mined[mineId - 1] : []}
+        answerCooldown={answerCooldown} onAnswerCooldown={setAnswerCooldown}
+        onClose={() => setMineId(null)}
         onSolved={(m, type) => {
           addLog(`Mở ${["", "Gỗ", "Đá", "Sắt"][type]} ở ⛏${m}`, "good")
           void reload()
         }} />
       <CastleDialog castle={castle} myTeamId={myTeam.id} teams={teams} bag={snap?.bag ?? []}
+        answerCooldown={answerCooldown} onAnswerCooldown={setAnswerCooldown}
         onClose={() => setCastleId(null)} onChanged={() => void reload()} onLog={addLog} />
     </RetroBackground>
   )

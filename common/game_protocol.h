@@ -27,7 +27,8 @@ enum {
 
 enum {
     TICK_SECONDS = 30,                           /* 30 giây phát tài nguyên một lần */
-    MATCH_SECONDS = 4 * 60 * 60                  /* trận dài 4 tiếng */
+    MATCH_SECONDS = 4 * 60 * 60,                 /* trận dài 4 tiếng */
+    ANSWER_COOLDOWN_SECONDS = 60                 /* trả lời sai đợi 1 phút mới được trả lời câu khác */
 };
 
 enum { LINE_CAP = 512 };                         /* một dòng lệnh dài tối đa 512 byte */

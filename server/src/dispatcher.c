@@ -102,9 +102,18 @@ void server_dispatch_line(ClientConn *client, const char *raw_line) {
         log_castle_command(client->user_id, msg.cmd, args, game_reply);
         const char *payload = strchr(game_reply, '|');
         if (!strncmp(game_reply, "ERR|", 4)) {
-            int length = (int)strcspn(game_reply + 4, "\r\n");
-            snprintf(reply, sizeof reply, "ERR|%s|%.*s|%.*s\n", msg.req_id,
-                     length, game_reply + 4, length, game_reply + 4);
+            const char *code = game_reply + 4;
+            int length = (int)strcspn(code, "\r\n");
+            const char *sep = memchr(code, '|', (size_t)length);
+            if (sep) {
+                int code_len = (int)(sep - code);
+                int msg_len = length - code_len - 1;
+                snprintf(reply, sizeof reply, "ERR|%s|%.*s|%.*s\n", msg.req_id,
+                         code_len, code, msg_len, sep + 1);
+            } else {
+                snprintf(reply, sizeof reply, "ERR|%s|%.*s|%.*s\n", msg.req_id,
+                         length, code, length, code);
+            }
         } else {
             snprintf(reply, sizeof reply, "OK|%s%s", msg.req_id, payload ? payload : "\n");
         }

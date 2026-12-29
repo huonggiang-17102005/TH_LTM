@@ -48,11 +48,12 @@ export function RulesDialog({ open, onClose }: { open: boolean; onClose: () => v
             {MINE_TYPES.map((t) => (
               <Row key={t.id}>Đúng 1 câu → <ResAmount res={t.key} value={t.income} sign /> mỗi {TICK_SECONDS}s, tới hết trận</Row>
             ))}
-            <Row>Sai: thử lại, không bị phạt</Row>
+            <Row>Trả lời sai: đợi 1 phút mới được trả lời câu hỏi khác</Row>
           </>}
 
           {tab === "castle" && <>
             <Row>Trả lời đúng → chiếm <Sprite id="castle" scale={2} /> → <ResAmount res="gold" value={CASTLE_GOLD} sign /> mỗi {TICK_SECONDS}s</Row>
+            <Row>Trả lời sai: đợi 1 phút mới được trả lời câu hỏi khác</Row>
             <Row>
               Giữ:
               {WALLS.map((w) => (

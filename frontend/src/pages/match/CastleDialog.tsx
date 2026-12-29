@@ -1,11 +1,11 @@
 import { useState } from "react"
-import { Check, Lock, X } from "lucide-react"
+import { Check, Hourglass, Lock, X } from "lucide-react"
 import { Tag, Tip } from "@/components/Bits"
 import { RetroButton } from "@/components/RetroButton"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/8bit/dialog"
 import { Sprite } from "@/components/ui/Sprite"
-import { call, errorCode, errorText } from "@/lib/api"
-import { CASTLE_GOLD, TICK_SECONDS, WALLS, WEAPONS } from "@/lib/gameData"
+import { call, cooldownSeconds, errorCode, errorText } from "@/lib/api"
+import { CASTLE_GOLD, TICK_SECONDS, WALLS, WEAPONS, formatTime } from "@/lib/gameData"
 import type { TeamInfo } from "@/lib/types"
 import { cn } from "@/lib/utils"
 import type { CastleState } from "./matchData"
@@ -15,6 +15,8 @@ type Props = {
   myTeamId: number
   teams: TeamInfo[]
   bag: number[]
+  answerCooldown: number
+  onAnswerCooldown: (seconds: number) => void
   onClose: () => void
   /** tải lại dữ liệu trận (sau mỗi thao tác, hoặc khi STALE_CASTLE) */
   onChanged: () => void
@@ -33,7 +35,7 @@ export function CastleDialog(props: Props) {
 
 type Question = { rev: number; prompt: string; options: string[] }
 
-function CastleBody({ castle, myTeamId, teams, bag, onChanged, onLog }: Props & { castle: CastleState }) {
+function CastleBody({ castle, myTeamId, teams, bag, answerCooldown, onAnswerCooldown, onChanged, onLog }: Props & { castle: CastleState }) {
   const [question, setQuestion] = useState<Question | null>(null)
   const [weapon, setWeapon] = useState<number | null>(null)
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
@@ -87,7 +89,11 @@ function CastleBody({ castle, myTeamId, teams, bag, onChanged, onLog }: Props & 
     try {
       await call("CASTLE_CAPTURE", castle.id, q.rev, option)
     } catch (e) {
-      if (errorCode(e) === "WRONG_ANSWER") return { ok: false, text: "Sai, thử lại" }
+      const cd = cooldownSeconds(e)
+      if (cd !== null) {
+        onAnswerCooldown(cd)
+        return { ok: false, text: errorText(e) }
+      }
       throw e
     }
     setQuestion(null)   // nhật ký ghi theo push CASTLE_CAPTURED (gửi cho mọi người)
@@ -183,18 +189,28 @@ function CastleBody({ castle, myTeamId, teams, bag, onChanged, onLog }: Props & 
       )}
 
       {/* A / D. Vô chủ hoặc hết tường: chiếm bằng câu hỏi */}
-      {!isMine && !hasWalls && (question ? (
+      {!isMine && !hasWalls && (
         <div className="flex flex-col gap-3">
-          <p className="text-xl font-bold text-foreground retro">❓ {question.prompt}</p>
-          <div className="grid grid-cols-2 gap-2">
-            {question.options.map((o, i) => (
-              <RetroButton key={i} variant="secondary" disabled={busy} onClick={() => void capture(question, i + 1)} className="justify-start text-left">{o}</RetroButton>
-            ))}
-          </div>
+          {answerCooldown > 0 && (
+            <p role="status" className="flex items-center gap-2 border-[2px] border-[#8c2f23] bg-[#ffe3e0] px-3 py-2 text-base font-bold text-[#8c2f23] retro">
+              <Hourglass className="size-4 shrink-0" />
+              Đợi {formatTime(answerCooldown)} mới được trả lời câu hỏi khác
+            </p>
+          )}
+          {question ? (
+            <>
+              <p className="text-xl font-bold text-foreground retro">❓ {question.prompt}</p>
+              <div className="grid grid-cols-2 gap-2">
+                {question.options.map((o, i) => (
+                  <RetroButton key={i} variant="secondary" disabled={busy || answerCooldown > 0} onClick={() => void capture(question, i + 1)} className="justify-start text-left">{o}</RetroButton>
+                ))}
+              </div>
+            </>
+          ) : (
+            <RetroButton variant="primary" size="lg" disabled={busy} onClick={() => void loadQuestion()}>❓ CHIẾM</RetroButton>
+          )}
         </div>
-      ) : (
-        <RetroButton variant="primary" size="lg" disabled={busy} onClick={() => void loadQuestion()}>❓ CHIẾM</RetroButton>
-      ))}
+      )}
 
       {result && (
         <p role="status" className={cn("flex items-center gap-1.5 text-lg font-bold retro", result.ok ? "text-[#1e7b45]" : "text-[#8c2f23]")}>

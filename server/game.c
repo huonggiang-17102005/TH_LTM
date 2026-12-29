@@ -35,11 +35,23 @@ static time_t start_time;               /* giây bắt đầu trận */
 static int ticks_paid;                  /* đã phát tài nguyên mấy lần */
 static TeamState teams[MAX_TEAMS + 1];  /* teams[2] = đội số 2 */
 static CastleState castles[CASTLE_COUNT + 1];
+static time_t answer_unlock_at[MAX_USERS + 1]; /* hết thời gian chờ phạt trả lời sai của từng user */
 static uint32_t castle_revision;
 static PushFn push_fn;
 
 int g_tick_seconds = TICK_SECONDS;
 int g_match_seconds = MATCH_SECONDS;
+int g_answer_cooldown_seconds = ANSWER_COOLDOWN_SECONDS;
+
+static long answer_cooldown_left(int user, time_t now) {
+    if (user < 1 || user > MAX_USERS || g_answer_cooldown_seconds <= 0) return 0;
+    return answer_unlock_at[user] > now ? (long)(answer_unlock_at[user] - now) : 0;
+}
+
+static void start_answer_cooldown(int user, time_t now) {
+    if (user >= 1 && user <= MAX_USERS && g_answer_cooldown_seconds > 0)
+        answer_unlock_at[user] = now + g_answer_cooldown_seconds;
+}
 
 void game_init(PushFn push) { push_fn = push; }
 
@@ -80,6 +92,7 @@ static const char *cmd_match_start(int user, const char *args, char *reply, Push
 
     /* Khởi tạo bản đồ: mọi đội về 0, chưa mở bãi nào, 3 lâu đài chưa có chủ */
     memset(teams, 0, sizeof teams);
+    memset(answer_unlock_at, 0, sizeof answer_unlock_at);
     for (int t = 1; t <= MAX_TEAMS; t++) teams[t].playing = roster_team_exists(t);
     memset(castles, 0, sizeof castles);
     for (int c = 1; c <= CASTLE_COUNT; ++c) {
@@ -154,7 +167,7 @@ static const char *cmd_mine_question(int user, const char *args, char *reply, Pu
 }
 
 static const char *cmd_mine_answer(int user, const char *args, char *reply, PushList *out, time_t now) {
-    (void)reply; (void)out; (void)now;
+    (void)out;
     int mine, type, option;
     char extra;
     if (sscanf(args, "%2d|%2d|%2d%c", &mine, &type, &option, &extra) != 3) return "BAD_ARGS";
@@ -164,7 +177,15 @@ static const char *cmd_mine_answer(int user, const char *args, char *reply, Push
     TeamState *t = my_team(user);
     if (!t) return "FORBIDDEN";
     if (t->mined[mine][type]) return "ALREADY_MINED";
-    if (QUESTIONS[mine][type].answer != option) return "WRONG_ANSWER";
+    long wait = answer_cooldown_left(user, now);
+    if (wait > 0) {
+        snprintf(reply, LINE_CAP, "ERR|ANSWER_COOLDOWN|%ld\n", wait);
+        return NULL;
+    }
+    if (QUESTIONS[mine][type].answer != option) {
+        start_answer_cooldown(user, now);
+        return "WRONG_ANSWER";
+    }
 
     t->mined[mine][type] = 1;                           /* từ giờ đội được nhận tài nguyên */
     return NULL;
@@ -451,15 +472,26 @@ static void castle_push(void *context, int defender, const char *line) {
 
 static int game_handle_castle(int user, const char *line, char reply[LINE_CAP], time_t now) {
     if (strncmp(line, "CASTLE_", 7) != 0) return 0;
+    int is_capture = strncmp(line, "CASTLE_CAPTURE|", 15) == 0;
     CastleGameRequest request = {0};
     const CastleStore store = { &request, castle_begin, castle_load, castle_save,
                                castle_take, castle_end, castle_push, NULL };
     pthread_mutex_lock(&lock);
     int active = state == RUNNING && now - start_time < g_match_seconds;
     if (active && my_team(user)) request.team = roster_team_of(user);
+    if (is_capture && request.team > 0) {
+        long wait = answer_cooldown_left(user, now);
+        if (wait > 0) {
+            snprintf(reply, LINE_CAP, "ERR|ANSWER_COOLDOWN|%ld\n", wait);
+            pthread_mutex_unlock(&lock);
+            return 1;
+        }
+    }
     int handled = castle_handle(&store, (CastleActor){request.team, 1}, line, reply);
     if (handled && !active && !strcmp(reply, "ERR|FORBIDDEN\n"))
         snprintf(reply, LINE_CAP, "ERR|MATCH_NOT_RUNNING\n");
+    if (handled && is_capture && !strcmp(reply, "ERR|WRONG_ANSWER\n"))
+        start_answer_cooldown(user, now);
     pthread_mutex_unlock(&lock);
     send_pushes(&request.pushes);
     return handled;

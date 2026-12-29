@@ -7,8 +7,9 @@
 /* Hàm gửi tin cho một người. user = 0 nghĩa là gửi cho tất cả. Phần của A làm hàm này. */
 typedef void (*PushFn)(int user, const char *line);
 
-extern int g_tick_seconds;    /* bình thường là 30, khi thử cho nhỏ lại */
-extern int g_match_seconds;   /* bình thường là 14400 */
+extern int g_tick_seconds;             /* bình thường là 30, khi thử cho nhỏ lại */
+extern int g_match_seconds;            /* bình thường là 14400 */
+extern int g_answer_cooldown_seconds;  /* bình thường là 60 */
 
 void game_init(PushFn push);
 

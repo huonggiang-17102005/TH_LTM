@@ -1,3 +1,4 @@
+import { ANSWER_COOLDOWN_SECONDS } from "@/lib/gameData"
 import { ServerError, wsClient } from "@/lib/wsClient"
 
 /** Mã lỗi server → câu tiếng Việt ngắn cho người chơi */
@@ -24,7 +25,8 @@ const ERROR_TEXT: Record<string, string> = {
   MATCH_NOT_RUNNING: "Trận đấu không diễn ra.",
   MATCH_NOT_ENDED: "Trận đấu chưa kết thúc.",
   NOT_ENOUGH_TEAMS: "Cần ít nhất 2 đội.",
-  WRONG_ANSWER: "Sai rồi, thử lại.",
+  WRONG_ANSWER: "Sai rồi! Đợi 1 phút để trả lời câu hỏi khác.",
+  ANSWER_COOLDOWN: "Đang chờ phạt 1 phút sau khi trả lời sai.",
   ALREADY_MINED: "Đội bạn đã khai thác loại này.",
   NOT_ENOUGH: "Không đủ tài nguyên.",
   USER_NOT_FOUND: "Không có người chơi tên này.",
@@ -47,8 +49,26 @@ export function errorCode(error: unknown): string {
   return error instanceof ServerError ? error.code : ""
 }
 
+export function cooldownSeconds(error: unknown): number | null {
+  if (!(error instanceof ServerError)) return null
+  if (error.code === "WRONG_ANSWER") return ANSWER_COOLDOWN_SECONDS
+  if (error.code === "ANSWER_COOLDOWN") {
+    const sec = Number(error.message)
+    return Number.isFinite(sec) && sec > 0 ? Math.ceil(sec) : ANSWER_COOLDOWN_SECONDS
+  }
+  return null
+}
+
 export function errorText(error: unknown): string {
-  if (error instanceof ServerError) return ERROR_TEXT[error.code] ?? error.message
+  if (error instanceof ServerError) {
+    if (error.code === "ANSWER_COOLDOWN") {
+      const sec = Number(error.message)
+      return Number.isFinite(sec) && sec > 0
+        ? `Vui lòng đợi ${Math.ceil(sec)}s mới được trả lời câu hỏi khác.`
+        : ERROR_TEXT.ANSWER_COOLDOWN
+    }
+    return ERROR_TEXT[error.code] ?? error.message
+  }
   if (error instanceof Error) return error.message
   return "Mất kết nối với máy chủ."
 }

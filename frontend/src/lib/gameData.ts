@@ -8,6 +8,7 @@ export const CASTLE_COUNT = 3
 export const TEAM_SIZE_MAX = 3
 export const MIN_TEAMS = 2
 export const TICK_SECONDS = 30
+export const ANSWER_COOLDOWN_SECONDS = 60
 export const CASTLE_GOLD = 5
 
 export type ResKey = "gold" | "iron" | "stone" | "wood"
