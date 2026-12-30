@@ -40,7 +40,8 @@ function MatchBanner({ status, isLeader, leaderName, teamCount, busy, onStart, o
     if (isLeader) {
       text = (
         <span className="flex items-center gap-1.5">
-          <Users className="size-5" /> {teamCount}/{MIN_TEAMS} đội
+          <Users className="size-5" /> {teamCount} đội
+          {!enough && <span className="text-muted-foreground">· cần ≥ {MIN_TEAMS}</span>}
           <Tip text="Cần ít nhất 2 đội (đội 1 người vẫn tính). Bắt đầu là TẤT CẢ các đội cùng vào trận 4 giờ." />
         </span>
       )
