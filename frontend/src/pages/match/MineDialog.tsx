@@ -4,7 +4,7 @@ import { RetroButton } from "@/components/RetroButton"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/8bit/dialog"
 import { Sprite } from "@/components/ui/Sprite"
 import { call, cooldownSeconds, errorText } from "@/lib/api"
-import { MINE_TYPES, RES, formatTime } from "@/lib/gameData"
+import { MINE_TYPES, RES, TICK_SECONDS, formatTime } from "@/lib/gameData"
 import { cn } from "@/lib/utils"
 
 type Question = { type: number; prompt: string; options: string[] }
@@ -60,7 +60,7 @@ function MineBody({ mineId, mined, answerCooldown, onAnswerCooldown, onSolved }:
       await call("MINE_ANSWER", mineId, q.type, option)
       const t = MINE_TYPES.find((m) => m.id === q.type)!
       setQuestion(null)
-      setResult({ ok: true, text: `+${t.income} ${RES[t.key].name}/lượt` })
+      setResult({ ok: true, text: `Đúng! Đội nhận +${t.income} ${RES[t.key].name} mỗi ${TICK_SECONDS}s đến hết trận` })
       onSolved(mineId, q.type)
     } catch (e) {
       const cd = cooldownSeconds(e)
@@ -89,7 +89,7 @@ function MineBody({ mineId, mined, answerCooldown, onAnswerCooldown, onSolved }:
               mined[i] ? "border-foreground/40 bg-[#e6f4ea] opacity-70" : "cursor-pointer border-foreground bg-white hover:bg-[#ffe4ef]",
               question?.type === t.id && "border-primary bg-[#ffc9de]")}>
             <Sprite id={RES[t.key].sprite} scale={2} />
-            {mined[i] ? <Check className="size-5 text-[#1e7b45]" strokeWidth={3} /> : <span className="text-[#1e7b45]">+{t.income}</span>}
+            {mined[i] ? <Check className="size-5 text-[#1e7b45]" strokeWidth={3} /> : <span className="text-[#1e7b45]">+{t.income}/{TICK_SECONDS}s</span>}
           </button>
         ))}
       </div>

@@ -566,11 +566,29 @@ int db_join_request_approve(int req_id, int leader_id) {
         return DB_ERR_EXISTS;
     }
 
+    /* UNIQUE(team_id, user_id, status): xóa dòng 'approved' cũ (người này từng vào rồi rời đội)
+       kẻo UPDATE bên dưới vấp ràng buộc và yêu cầu kẹt mãi ở 'pending'.
+       Đồng thời bỏ các yêu cầu đang chờ ở đội khác: đã có đội thì không duyệt được nữa. */
+    const char *sql_clean =
+        "DELETE FROM team_join_requests WHERE id <> ? AND user_id = ? "
+        "AND (status = 'pending' OR (team_id = ? AND status = 'approved'));";
+    sqlite3_prepare_v2(g_db, sql_clean, -1, &stmt, NULL);
+    sqlite3_bind_int(stmt, 1, req_id);
+    sqlite3_bind_int(stmt, 2, user_id);
+    sqlite3_bind_int(stmt, 3, team_id);
+    sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+
     const char *sql_upd = "UPDATE team_join_requests SET status = 'approved' WHERE id = ?;";
     sqlite3_prepare_v2(g_db, sql_upd, -1, &stmt, NULL);
     sqlite3_bind_int(stmt, 1, req_id);
-    sqlite3_step(stmt);
+    rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
+    if (rc != SQLITE_DONE) {
+        exec_sql_locked("ROLLBACK;");
+        pthread_mutex_unlock(&g_db_mutex);
+        return DB_ERR;
+    }
 
     exec_sql_locked("COMMIT;");
     pthread_mutex_unlock(&g_db_mutex);
@@ -579,11 +597,25 @@ int db_join_request_approve(int req_id, int leader_id) {
 
 int db_join_request_reject(int req_id, int leader_id) {
     pthread_mutex_lock(&g_db_mutex);
+    sqlite3_stmt *stmt = NULL;
+    /* UNIQUE(team_id, user_id, status): xóa dòng 'rejected' cũ của cùng người, cùng đội
+       (chỉ khi người gọi là đội trưởng đội đó), kẻo bị từ chối lần 2 thì UPDATE lỗi */
+    const char *sql_clean =
+        "DELETE FROM team_join_requests WHERE status = 'rejected' AND id IN ("
+        " SELECT old.id FROM team_join_requests old"
+        " JOIN team_join_requests cur ON cur.team_id = old.team_id AND cur.user_id = old.user_id"
+        " JOIN teams t ON t.id = cur.team_id"
+        " WHERE cur.id = ? AND cur.status = 'pending' AND t.leader_id = ?);";
+    if (sqlite3_prepare_v2(g_db, sql_clean, -1, &stmt, NULL) == SQLITE_OK) {
+        sqlite3_bind_int(stmt, 1, req_id);
+        sqlite3_bind_int(stmt, 2, leader_id);
+        sqlite3_step(stmt);
+        sqlite3_finalize(stmt);
+    }
     const char *sql =
         "UPDATE team_join_requests SET status = 'rejected' "
         "WHERE id = ? AND status = 'pending' "
         "AND EXISTS (SELECT 1 FROM teams t WHERE t.id = team_join_requests.team_id AND t.leader_id = ?);";
-    sqlite3_stmt *stmt = NULL;
     if (sqlite3_prepare_v2(g_db, sql, -1, &stmt, NULL) != SQLITE_OK) {
         pthread_mutex_unlock(&g_db_mutex);
         return DB_ERR;
